@@ -24,6 +24,9 @@ const P_TRAMPA = '30000000-0000-4000-8000-000000000005'   // E1, pero su valor a
 const P_URL_AJENA = '30000000-0000-4000-8000-000000000006' // E1, URL de otro sitio
 const P_SIN_OBJ = '30000000-0000-4000-8000-000000000007'  // E1, ruta válida pero el archivo no existe
 const P_SUC_B = '30000000-0000-4000-8000-000000000008'   // E1, sucursal S2, con comprobante válido
+const P_PDF_HIST = '30000000-0000-4000-8000-000000000009'    // E1, S1: PDF histórico con URL pública vieja (como el pedido #39 de federal)
+const P_PDF_NUEVO = '30000000-0000-4000-8000-00000000000a'   // E1, S1: ruta nueva con extensión .PDF en mayúsculas
+const P_PDF_AJENO = '30000000-0000-4000-8000-00000000000b'   // E2: PDF de otra empresa
 const BASE = 'https://x.supabase.co/storage/v1/object/public/capturas'
 
 function match(row: Row, url: URL) {
@@ -78,9 +81,12 @@ before(async () => {
     ped(P_URL_AJENA, E1, 'https://otro-sitio.com/pedidos/foto.jpg'),
     ped(P_SIN_OBJ, E1, `${E1}/pedidos/${P_SIN_OBJ}.jpg`),
     { ...ped(P_SUC_B, E1, `${E1}/pedidos/${P_SUC_B}.jpg`), sucursal_id: S2 },
+    ped(P_PDF_HIST, E1, `${BASE}/pedidos/${P_PDF_HIST}.pdf`),
+    ped(P_PDF_NUEVO, E1, `${E1}/pedidos/${P_PDF_NUEVO}.PDF`),
+    ped(P_PDF_AJENO, E2, `${E2}/pedidos/${P_PDF_AJENO}.pdf`),
   ]
   T.colaboradores = []; T.producto_stock = []; T.sucursales = [{ id: S1, empresa_id: E1, comanda_auto: false, ticket_auto: false }]; T.empresa_config = [{ empresa_id: E1, modulos: {} }]
-  for (const r of [`pedidos/${P_VIEJO}.jpg`, `${E1}/pedidos/${P_NUEVO}.png`, `${E2}/pedidos/${P_AJENO}.jpg`, `pedidos/${P_AJENO}.jpg`, `${E1}/pedidos/${P_SUC_B}.jpg`]) OBJETOS.add(`capturas/${r}`)
+  for (const r of [`pedidos/${P_VIEJO}.jpg`, `${E1}/pedidos/${P_NUEVO}.png`, `${E2}/pedidos/${P_AJENO}.jpg`, `pedidos/${P_AJENO}.jpg`, `${E1}/pedidos/${P_SUC_B}.jpg`, `pedidos/${P_PDF_HIST}.pdf`, `${E1}/pedidos/${P_PDF_NUEVO}.PDF`, `${E2}/pedidos/${P_PDF_AJENO}.pdf`]) OBJETOS.add(`capturas/${r}`)
   POST = (await import('../../app/api/operacion/consulta/route')).POST as Handler
 })
 after(() => server?.close())
@@ -92,10 +98,43 @@ test('captura_url: comprobante con URL pública vieja → URL firmada de 10 minu
   assert.match(r.json.url, /\/sign\/capturas\/pedidos\/30000000-0000-4000-8000-000000000001\.jpg\?token=FIRMA$/)
   assert.deepEqual(firmasPedidas, [{ ruta: `pedidos/${P_VIEJO}.jpg`, expiresIn: 600 }])
   assert.equal(r.json.expira_en_seg, 600)
+  assert.equal(r.json.tipo, 'imagen')
 })
 test('captura_url: comprobante guardado como RUTA nueva por empresa → firmada', async () => {
   const r = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_NUEVO })
   assert.equal(r.status, 200); assert.match(r.json.url, new RegExp(`/sign/capturas/${E1}/pedidos/${P_NUEVO}\\.png`))
+  assert.equal(r.json.tipo, 'imagen')
+})
+
+// ── PDF histórico (decisión CTO 20/11): se conserva, pero NO se firma, NO se enlaza y NO se descarga ──
+test('captura_url: PDF histórico (URL pública vieja) → solo { tipo: "pdf_archivado" }: sin URL, sin firma, sin enlace', async () => {
+  firmasPedidas.length = 0
+  const r = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_PDF_HIST })
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.json, { tipo: 'pdf_archivado' })
+  assert.equal(firmasPedidas.length, 0)                                        // jamás se pidió una firma de Storage
+  const txt = JSON.stringify(r.json)
+  assert.equal(/url|supabase|sign|token|http/i.test(txt), false)
+})
+test('captura_url: PDF con ruta nueva y extensión .PDF en mayúsculas → también archivado, sin firma', async () => {
+  firmasPedidas.length = 0
+  const r = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_PDF_NUEVO })
+  assert.equal(r.status, 200); assert.deepEqual(r.json, { tipo: 'pdf_archivado' }); assert.equal(firmasPedidas.length, 0)
+})
+test('captura_url: PDF de OTRA empresa o desde otra sucursal → 404 (el PDF archivado no filtra su existencia)', async () => {
+  firmasPedidas.length = 0
+  const ajeno = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_PDF_AJENO })
+  assert.equal(ajeno.status, 404); assert.deepEqual(ajeno.json, { error: 'Comprobante no disponible' })
+  const otraSuc = await llamar({ dispositivo_id: D2, accion: 'captura_url', pedido_id: P_PDF_HIST })   // el pedido es de S1, el dispositivo de S2
+  assert.equal(otraSuc.status, 404)
+  assert.equal(firmasPedidas.length, 0)
+})
+test('imágenes siguen funcionando: JPG viejo y PNG nuevo se firman a 10 minutos con tipo "imagen"', async () => {
+  firmasPedidas.length = 0
+  const a = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_VIEJO })
+  const b = await llamar({ dispositivo_id: D1, accion: 'captura_url', pedido_id: P_NUEVO })
+  for (const x of [a, b]) { assert.equal(x.status, 200); assert.equal(x.json.tipo, 'imagen'); assert.equal(x.json.expira_en_seg, 600); assert.match(x.json.url, /\?token=FIRMA$/) }
+  assert.equal(firmasPedidas.length, 2)
 })
 test('captura_url: pedido de OTRA empresa → 404 (y NO se firma nada)', async () => {
   firmasPedidas.length = 0
@@ -131,6 +170,7 @@ test('pedidos_hoy: NO entrega la URL/ruta guardada; solo tiene_captura (true sol
   assert.equal(JSON.stringify(r.json).includes('otro-sitio'), false)
   assert.equal(por.get(P_VIEJO)!.tiene_captura, true)
   assert.equal(por.get(P_NUEVO)!.tiene_captura, true)
+  assert.equal(por.get(P_PDF_HIST)!.tiene_captura, true)                   // el PDF histórico existe: la Caja muestra el aviso «archivado»
   assert.equal(por.get(P_SIN)!.tiene_captura, false)
   assert.equal(por.get(P_TRAMPA)!.tiene_captura, false)                    // apunta al comprobante de otro pedido
   assert.equal(por.get(P_URL_AJENA)!.tiene_captura, false)

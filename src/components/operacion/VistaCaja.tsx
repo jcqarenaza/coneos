@@ -8,6 +8,7 @@ import { Plus, ShoppingBag, Loader2, RefreshCw, CheckCircle, Bike, Printer, Hist
 import NuevoPedido from './NuevoPedido'
 import RevisionDuplicado, { BadgeRevision } from './RevisionDuplicado'
 import type { RevisionVista } from '@/lib/pedidos/revision'
+import { normalizarTipoCaptura, TEXTO_PDF_ARCHIVADO } from '@/lib/comprobante-caja'
 
 interface Dispositivo { id: string; empresa_id: string; sucursal_id: string }
 interface SesionOperador { session_id: string; operador: { id: string; nombre: string; puede_cobrar: boolean; puede_preparar: boolean; sucursal_id: string | null } }
@@ -42,7 +43,7 @@ function tiempoRelativo(ts: string) {
 // Comprobante de transferencia. La URL es FIRMADA y vence (10 min): se pide al abrir el pedido y se vuelve a pedir si falla o vence.
 function ComprobanteCaptura({ dispositivoId, pedidoId, variante }: { dispositivoId: string; pedidoId: string; variante: 'panel' | 'tarjeta' }) {
   const [url, setUrl] = useState<string | null>(null)
-  const [estado, setEstado] = useState<'cargando' | 'ok' | 'error'>('cargando')
+  const [estado, setEstado] = useState<'cargando' | 'ok' | 'archivado' | 'error'>('cargando')
   const [motivo, setMotivo] = useState('')
   const [intento, setIntento] = useState(0)
   useEffect(() => {
@@ -52,6 +53,8 @@ function ComprobanteCaptura({ dispositivoId, pedidoId, variante }: { dispositivo
         const r = await fetch('/api/operacion/consulta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dispositivo_id: dispositivoId, accion: 'captura_url', pedido_id: pedidoId }) })
         const d = await r.json().catch(() => null)
         if (!vigente) return
+        // PDF histórico (único caso): se informa y listo. Sin URL, sin visor, sin enlace ni descarga.
+        if (r.ok && normalizarTipoCaptura(d?.tipo) === 'pdf_archivado') { setUrl(null); setEstado('archivado'); return }
         if (!r.ok || !d?.url) { setMotivo(r.status === 404 ? 'El comprobante no está disponible desde este dispositivo (puede ser de otra sucursal).' : 'No se pudo cargar el comprobante.'); setEstado('error'); return }
         setUrl(d.url as string); setEstado('ok')
       } catch {
@@ -67,6 +70,7 @@ function ComprobanteCaptura({ dispositivoId, pedidoId, variante }: { dispositivo
     <div className={caja}>
       <p className="text-xs text-blue-500 font-semibold mb-1">📎 Comprobante de transferencia</p>
       {estado === 'cargando' && <p className="text-xs text-neutral-400 py-6 text-center">Cargando comprobante…</p>}
+      {estado === 'archivado' && <p className="text-xs text-neutral-500 py-3 text-center">{TEXTO_PDF_ARCHIVADO}</p>}
       {estado === 'ok' && url && (
         <a href={url} target="_blank" rel="noopener noreferrer">
           <img src={url} alt="Comprobante"
