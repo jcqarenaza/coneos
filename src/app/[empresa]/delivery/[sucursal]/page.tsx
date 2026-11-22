@@ -120,13 +120,16 @@ export default function DeliveryPage({ params }: { params: { empresa: string; su
           const estado = d?.encontrado ? d.pedido?.estado : null
           if (!estado || estado === 'DELIVERED' || estado === 'CANCELLED') {
             localStorage.removeItem('coneos_ultimo_pedido')
+            setSeguimiento(null)
             return
           }
           setSeguimiento({ slug: u.slug, numero: u.numero, id: u.id, pendiente: estado === 'PENDING_PAYMENT' })
         } catch { setSeguimiento({ slug: u.slug, numero: u.numero, id: u.id }) }
       })()
     } catch {}
-  }, [])
+    // 22/11: se re-evalúa al cambiar pedidoCreado — si el cliente termina un pedido y toca "Nuevo pedido" con el delivery pausado/cerrado,
+    // el seguimiento de ese pedido (ya guardado en localStorage) tiene que aparecer igual.
+  }, [pedidoCreado])
   // Cartel de cierre: los horarios se muestran SOLOS desde la config —
   // nunca más tipearlos a mano en el mensaje.
   const horariosTexto = [...horariosConfig]
@@ -373,8 +376,24 @@ export default function DeliveryPage({ params }: { params: { empresa: string; su
   )
 
 
-  if (pausado) return (
+  // 22/11 (JC): un pedido activo se tiene que seguir viendo aunque el local haya pausado o cerrado el delivery. El banner de seguimiento vive
+  // acá, una sola vez, y se muestra también en las pantallas de pausa y de cierre (antes esas pantallas lo tapaban).
+  const bannerSeguimiento = seguimiento && paso !== 'confirmacion' ? (
+        <div className="fixed top-3 left-3 right-3 z-40 max-w-lg mx-auto bg-white border border-neutral-200 shadow-lg rounded-2xl px-4 py-3 flex items-center gap-3">
+          <span className="text-2xl">🛵</span>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-neutral-800 leading-tight">{seguimiento.pendiente ? `Tu pedido #${seguimiento.numero} espera la confirmación de tu pago` : `Tu pedido #${seguimiento.numero} está en marcha`}</p>
+            <a href={`/${seguimiento.slug}/pedido/${seguimiento.id}`} className="text-xs font-black underline" style={{ color: config.primary_color }}>Ver seguimiento →</a>
+          </div>
+          <button onClick={() => { setSeguimiento(null); try { localStorage.removeItem('coneos_ultimo_pedido') } catch {} }}
+            className="text-neutral-300 font-black text-lg px-1">✕</button>
+        </div>
+  ) : null
+
+  // Pausa/cierre bloquean pedidos NUEVOS; no tapan el pedido que el cliente acaba de hacer (pantalla de éxito, retorno de MP).
+  if (pausado && !pedidoCreado) return (
     <div className="min-h-screen flex flex-col items-center justify-center px-8 text-center" style={{ backgroundColor: '#ffffff' }}>
+      {bannerSeguimiento}
       {config.logo_url
         ? <img src={config.logo_url} alt="Logo" className="w-32 h-32 object-contain mb-6" />
         : <div className="text-6xl mb-6">🌧️</div>
@@ -384,8 +403,9 @@ export default function DeliveryPage({ params }: { params: { empresa: string; su
     </div>
   )
 
-  if (!horarioActivo) return (
+  if (!horarioActivo && !pedidoCreado) return (
     <div className="min-h-screen flex flex-col items-center justify-center px-8 text-center" style={{ backgroundColor: '#ffffff' }}>
+      {bannerSeguimiento}
       {config.logo_url
         ? <img src={config.logo_url} alt="Logo" className="w-32 h-32 object-contain mb-6" />
         : <div className="text-6xl mb-6">🍦</div>
@@ -407,17 +427,7 @@ export default function DeliveryPage({ params }: { params: { empresa: string; su
   return (
     <div className="min-h-screen">
       <RegistroVisita empresaId={dispositivo.empresa_id} sucursalId={dispositivo.sucursal_id} canal="DELIVERY" />
-      {seguimiento && paso !== 'confirmacion' && (
-        <div className="fixed top-3 left-3 right-3 z-40 max-w-lg mx-auto bg-white border border-neutral-200 shadow-lg rounded-2xl px-4 py-3 flex items-center gap-3">
-          <span className="text-2xl">🛵</span>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-neutral-800 leading-tight">{seguimiento.pendiente ? `Tu pedido #${seguimiento.numero} espera la confirmación de tu pago` : `Tu pedido #${seguimiento.numero} está en marcha`}</p>
-            <a href={`/${seguimiento.slug}/pedido/${seguimiento.id}`} className="text-xs font-black underline" style={{ color: config.primary_color }}>Ver seguimiento →</a>
-          </div>
-          <button onClick={() => { setSeguimiento(null); try { localStorage.removeItem('coneos_ultimo_pedido') } catch {} }}
-            className="text-neutral-300 font-black text-lg px-1">✕</button>
-        </div>
-      )}
+      {bannerSeguimiento}
       {vinoDeApp && paso === 'catalogo' && carrito.length === 0 && (
         <a href={`/${window.location.pathname.split('/').filter(Boolean)[0]}/pedidos/${window.location.pathname.split('/').filter(Boolean)[2]}`}
           className="fixed bottom-4 left-4 z-30 bg-white/95 backdrop-blur border border-neutral-200 shadow-md rounded-full px-3.5 py-2 text-xs font-bold text-neutral-500 active:scale-95 transition-transform">
