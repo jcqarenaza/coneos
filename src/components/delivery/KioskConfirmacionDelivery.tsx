@@ -58,6 +58,44 @@ function ResumenTotal({ subtotal, costoEnvio, envioAlCadete = false, total, conf
   )
 }
 
+// ══ LIBRETA DE DIRECCIONES (JC 28/11) ══
+// Memoria del CELULAR del cliente (localStorage, por empresa): nombre, teléfono y hasta 3 direcciones.
+// Nunca viaja a la base ni se comparte: vive solo en este navegador y el cliente la puede borrar.
+const MAX_DIRECCIONES = 3
+interface DirGuardada { direccion: string; entre_calles: string }
+interface Libreta { nombre: string; telefono: string; direcciones: DirGuardada[] }
+const claveLibreta = (empresaId: string) => `coneos_libreta_${empresaId}`
+const normDir = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
+function leerLibreta(empresaId: string): Libreta {
+  const vacia: Libreta = { nombre: '', telefono: '', direcciones: [] }
+  try {
+    const raw = JSON.parse(localStorage.getItem(claveLibreta(empresaId)) ?? 'null')
+    if (!raw || typeof raw !== 'object') return vacia
+    const dirs: DirGuardada[] = Array.isArray(raw.direcciones)
+      ? raw.direcciones
+          .filter((d: unknown): d is DirGuardada => !!d && typeof (d as DirGuardada).direccion === 'string' && !!(d as DirGuardada).direccion.trim())
+          .map((d: DirGuardada) => ({ direccion: d.direccion.slice(0, 160), entre_calles: typeof d.entre_calles === 'string' ? d.entre_calles.slice(0, 160) : '' }))
+          .slice(0, MAX_DIRECCIONES)
+      : []
+    return { nombre: typeof raw.nombre === 'string' ? raw.nombre.slice(0, 120) : '', telefono: typeof raw.telefono === 'string' ? raw.telefono.slice(0, 40) : '', direcciones: dirs }
+  } catch { return vacia }
+}
+function guardarLibreta(empresaId: string, l: Libreta) {
+  try {
+    if (!l.nombre && !l.telefono && l.direcciones.length === 0) localStorage.removeItem(claveLibreta(empresaId))
+    else localStorage.setItem(claveLibreta(empresaId), JSON.stringify(l))
+  } catch {}
+}
+/** Suma la dirección usada al frente (si ya estaba, la sube y actualiza las calles); tope MAX_DIRECCIONES. */
+function recordarDatos(prev: Libreta, d: DatosDelivery, conDireccion: boolean): Libreta {
+  let direcciones = prev.direcciones
+  if (conDireccion && d.direccion.trim()) {
+    const nueva: DirGuardada = { direccion: d.direccion.trim(), entre_calles: d.entre_calles.trim() }
+    direcciones = [nueva, ...prev.direcciones.filter(x => normDir(x.direccion) !== normDir(nueva.direccion))].slice(0, MAX_DIRECCIONES)
+  }
+  return { nombre: d.nombre.trim() || prev.nombre, telefono: d.telefono.trim() || prev.telefono, direcciones }
+}
+
 export default function KioskConfirmacionDelivery({ config, dispositivo, carrito, costoEnvio, envioAlCadete = false, pedidoCreado, onPedidoCreado, onNuevoPedido, onVolver, canal = 'delivery', mpPermitido = true, horarioTexto, pagosIniciales = null, slotsRetiro = [] , direccionRetiro = null, onPreciosDesactualizados }: Props) {
   const esTakeaway = canal === 'takeaway'
   // V1.5: hora de retiro elegida. null = ⚡ Lo antes posible (default histórico)
@@ -81,12 +119,16 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
   // el form renace lleno. Se limpia al confirmar el pedido (éxito) y muere
   // solo al cerrar la pestaña (sessionStorage): no filtra datos entre clientes
   // distintos en un mismo dispositivo más allá de la sesión.
+  // Libreta del celular (nombre, teléfono y hasta 3 direcciones): se lee una sola vez al montar. Con retorno de MP (pedidoCreado) no se usa.
+  const [libreta, setLibreta] = useState<Libreta>(() => pedidoCreado ? { nombre: '', telefono: '', direcciones: [] } : leerLibreta(dispositivo.empresa_id))
   const [datos, setDatos] = useState<DatosDelivery>(() => {
     try {
       const g = sessionStorage.getItem('delivery-datos')
       if (g) return { nombre: '', telefono: '', direccion: '', entre_calles: '', ...JSON.parse(g) }
     } catch {}
-    return { nombre: '', telefono: '', direccion: '', entre_calles: '' }
+    // Sin lo escrito en esta sesión: arranca con lo recordado (la dirección más reciente; el cliente puede elegir otra o escribir una nueva)
+    const l = libreta
+    return { nombre: l.nombre, telefono: l.telefono, direccion: esTakeaway ? '' : (l.direcciones[0]?.direccion ?? ''), entre_calles: esTakeaway ? '' : (l.direcciones[0]?.entre_calles ?? '') }
   })
   useEffect(() => {
     try { sessionStorage.setItem('delivery-datos', JSON.stringify(datos)) } catch {}
@@ -95,6 +137,16 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
     // Pedido confirmado → los datos cumplieron su ciclo: se limpian
     if (paso === 'exito') { try { sessionStorage.removeItem('delivery-datos') } catch {} }
   }, [paso])
+  function usarDireccion(d: DirGuardada) { setDatos(prev => ({ ...prev, direccion: d.direccion, entre_calles: d.entre_calles })); setErroresCampos(prev => ({ ...prev, direccion: undefined, entre_calles: undefined })) }
+  function quitarDireccion(d: DirGuardada) {
+    const nueva = { ...libreta, direcciones: libreta.direcciones.filter(x => normDir(x.direccion) !== normDir(d.direccion)) }
+    setLibreta(nueva); guardarLibreta(dispositivo.empresa_id, nueva)
+  }
+  function olvidarTodo() {
+    guardarLibreta(dispositivo.empresa_id, { nombre: '', telefono: '', direcciones: [] })
+    setLibreta({ nombre: '', telefono: '', direcciones: [] })
+    setDatos({ nombre: '', telefono: '', direccion: '', entre_calles: '' })
+  }
   const [erroresCampos, setErroresCampos] = useState<Partial<DatosDelivery>>({})
   const [errorPedido, setErrorPedido] = useState<string | null>(null)
   // FASE 4: la disponibilidad de MP la decide el SERVER (resolver del canal
@@ -239,6 +291,8 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
       const slugEmp = window.location.pathname.split('/').filter(Boolean)[0]
       localStorage.setItem('coneos_ultimo_pedido', JSON.stringify({ slug: slugEmp, numero: data.pedido.numero_pedido, id: data.pedido.id, tipo: canal, ts: Date.now() }))
     } catch {}
+    // Libreta del celular: recordar nombre, teléfono y esta dirección para el próximo pedido
+    try { guardarLibreta(dispositivo.empresa_id, recordarDatos(leerLibreta(dispositivo.empresa_id), datos, !esTakeaway)) } catch {}
     return data.pedido
   }
 
@@ -356,6 +410,30 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
           </div>
         )}
         <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-4 mb-4 space-y-4">
+          {!esTakeaway && libreta.direcciones.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-neutral-500 mb-2">📍 Tus direcciones</p>
+              <div className="space-y-2">
+                {libreta.direcciones.map(d => {
+                  const activa = normDir(datos.direccion) === normDir(d.direccion) && normDir(datos.entre_calles) === normDir(d.entre_calles)
+                  return (
+                    <div key={normDir(d.direccion)} className="flex items-stretch gap-2">
+                      <button type="button" onClick={() => usarDireccion(d)}
+                        className={`flex-1 text-left px-3.5 py-2.5 rounded-xl border text-sm transition-colors ${activa ? 'font-bold' : 'text-neutral-600 border-neutral-200 bg-white'}`}
+                        style={activa ? { borderColor: config.primary_color, backgroundColor: config.primary_color + '0D', color: config.primary_color } : undefined}>
+                        <span className="block leading-snug">{d.direccion}</span>
+                        {d.entre_calles && <span className="block text-xs text-neutral-400 font-normal">entre {d.entre_calles}</span>}
+                      </button>
+                      <button type="button" onClick={() => quitarDireccion(d)} aria-label={`Borrar ${d.direccion}`}
+                        className="px-3 rounded-xl border border-neutral-200 text-neutral-400 text-sm bg-white">✕</button>
+                    </div>
+                  )
+                })}
+                <button type="button" onClick={() => setDatos(prev => ({ ...prev, direccion: '', entre_calles: '' }))}
+                  className="text-xs font-semibold underline text-neutral-500">+ Usar otra dirección</button>
+              </div>
+            </div>
+          )}
           {[
             { key: 'nombre', label: esTakeaway ? 'Tu nombre' : 'Nombre y apellido', placeholder: 'Juan García', type: 'text', required: true },
             // JC 30/09: TA también pide teléfono — si no retira a horario, el local llama
@@ -386,6 +464,11 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
             </div>
           ))}
         </div>
+        {(libreta.nombre || libreta.telefono || libreta.direcciones.length > 0) && (
+          <p className="text-center -mt-2 mb-4">
+            <button type="button" onClick={olvidarTodo} className="text-xs text-neutral-400 underline">Borrar mis datos guardados en este celular</button>
+          </p>
+        )}
 
         {slotsRetiro.length > 0 && (
           <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-4 mb-4">
