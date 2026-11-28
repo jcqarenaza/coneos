@@ -23,6 +23,13 @@ const ESTADO_DOT: Record<string, string> = { PENDING_PAYMENT: 'bg-red-400', PAID
 const ESTADO_BADGE: Record<string, string> = { PENDING_PAYMENT: 'bg-red-50 text-red-700', PAID: 'bg-blue-50 text-blue-700', PREPARING: 'bg-amber-50 text-amber-700', READY: 'bg-green-50 text-green-700', DELIVERED: 'bg-neutral-100 text-neutral-500' }
 const ESTADO_LEFT: Record<string, string> = { PENDING_PAYMENT: 'border-l-red-300', PAID: 'border-l-blue-300', PREPARING: 'border-l-amber-300', READY: 'border-l-green-300', DELIVERED: 'border-l-neutral-200' }
 
+// Duplicado YA RESUELTO (JC 28/11): la decisión de Luci está tomada y no queda nada por hacer → sale de la lista, de los contadores y de los importes de Caja.
+// SE QUEDA a la vista mientras haya algo pendiente: stock sin devolver (hay que repetir la acción) o reembolso de Mercado Pago sin gestionar.
+// El pedido NO se borra ni se cancela (CTO 14/11): conserva su registro en la base y en Ventas del admin.
+function duplicadoResuelto(p: { revision?: { estado: string; stock_devuelto?: boolean; reembolso_pendiente?: boolean; reembolso_gestionado_at?: string | null } | null }): boolean {
+  const r = p.revision
+  return !!r && r.estado === 'DUPLICADO' && r.stock_devuelto === true && !(r.reembolso_pendiente && !r.reembolso_gestionado_at)
+}
 function formatPrecio(n: number) { return `$${Number(n).toLocaleString('es-AR')}` }
 // Fase 6.5: nombre de la cuenta receptora DEL SNAPSHOT del pedido (identidad
 // histórica congelada al cobrar) — jamás se reconstruye desde la config actual.
@@ -353,13 +360,13 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
     // `pedidos`; con el libro de versiones el detector es el refetch mismo —
     // pedido nunca visto = suena, llegue por Realtime o por polling.
     {
-      const nuevos = (dp.pedidos ?? []) as Pedido[]
+      const nuevos = ((dp.pedidos ?? []) as Pedido[]).filter(p => !duplicadoResuelto(p))
       if (idsVistosRef.current !== null) {
         if (nuevos.some(p => !idsVistosRef.current!.has(p.id))) reproducirSonido()
       }
       idsVistosRef.current = new Set(nuevos.map(p => p.id))
     }
-    setPedidos((dp.pedidos ?? []) as Pedido[])
+    setPedidos(((dp.pedidos ?? []) as Pedido[]).filter(p => !duplicadoResuelto(p)))
     // 9c: sucursal con comanda automática → PREPARING sin comanda = imprimir
     if (typeof dp?.comanda_auto === 'boolean') { setComandaAuto(dp.comanda_auto); comandaAutoRef.current = dp.comanda_auto }
     if (comandaAutoRef.current) {
