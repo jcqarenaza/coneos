@@ -13,7 +13,7 @@ interface Sucursal { id: string; nombre: string }
 interface PedidoItem { nombre_producto_snap: string; nombre_presentacion_snap: string; precio_snap: number; cantidad: number; combo_ref?: string | null; pedido_item_opciones?: { nombre_snap: string; emoji_snap: string | null }[] }
 interface PedidoVenta {
   id: string; numero_pedido: number; total: number; metodo_pago: string | null; estado: string
-  created_at: string; fecha_pedido: string; sucursal_id: string; codigo_retiro: string
+  created_at: string; fecha_pedido: string; sucursal_id: string; codigo_retiro: string; tipo_pedido?: string | null
   notas: string | null; motivo_cancelacion: string | null
   pedido_items: PedidoItem[]
 }
@@ -28,6 +28,12 @@ function formatHora(ts: string) {
 }
 
 const METODO_LABEL: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', mp: 'Mercado Pago', debito: 'Debito', credito: 'Credito' } // 9c
+// Canales de venta (misma regla que Caja): lo que no es delivery / take away / mesa / caja nace en el Kiosco.
+const CANALES: { key: string; label: string }[] = [
+  { key: 'kiosk', label: 'Kiosco' }, { key: 'delivery', label: 'Delivery' }, { key: 'takeaway', label: 'Take Away' },
+  { key: 'mesa', label: 'Mesa' }, { key: 'caja', label: 'Caja (mostrador)' },
+]
+const canalDe = (t?: string | null) => (t === 'delivery' || t === 'takeaway' || t === 'mesa' || t === 'caja') ? t : 'kiosk'
 const ESTADO_LABEL: Record<string, string> = { PENDING_PAYMENT: 'Pendiente', PAID: 'Pagado', PREPARING: 'Preparando', READY: 'Listo', DELIVERED: 'Entregado', CANCELLED: 'Cancelado' }
 const ESTADO_BADGE: Record<string, string> = {
   PENDING_PAYMENT: 'bg-red-50 text-red-700', PAID: 'bg-blue-50 text-blue-700',
@@ -116,7 +122,7 @@ export default function VentasPage() {
     const armarQuery = () => {
       let q = supabase
         .from('pedidos')
-        .select(`id, numero_pedido, total, metodo_pago, estado, created_at, fecha_pedido, sucursal_id, codigo_retiro, notas, motivo_cancelacion,
+        .select(`id, numero_pedido, total, metodo_pago, estado, created_at, fecha_pedido, sucursal_id, codigo_retiro, tipo_pedido, notas, motivo_cancelacion,
         pedido_items(nombre_producto_snap, nombre_presentacion_snap, precio_snap, cantidad, combo_ref,
           pedido_item_opciones(nombre_snap, emoji_snap))`)
         .eq('empresa_id', ctx.empresaId)
@@ -282,7 +288,9 @@ export default function VentasPage() {
   // Stats para resumen
   const pedidosResumen = pedidos.filter(p => p.estado !== 'CANCELLED')
   const totalFacturacion = pedidosResumen.reduce((acc, p) => acc + Number(p.total), 0)
-  const ticketPromedio = pedidosResumen.length > 0 ? totalFacturacion / pedidosResumen.length : 0
+  const ticketPromedio = pedidosResumen.length > 0 ? Math.round(totalFacturacion / pedidosResumen.length) : 0
+  const porCanal: Record<string, number> = {}
+  pedidosResumen.forEach(p => { const c = canalDe(p.tipo_pedido); porCanal[c] = (porCanal[c] ?? 0) + 1 })
   // Helado por kilo: desglosar por presentación; gramos por presentación para el ranking de sabores
   const GRAMOS: Record<string, number> = { '1 Kg': 1000, '1/2 Kg': 500, '1/4 Kg': 250 }
   const porProducto: Record<string, { nombre: string; cantidad: number; total: number; promos: Set<string>; sabores: Record<string, { nombre: string; emoji: string | null; gramos: number; veces: number }> }> = {}
@@ -427,6 +435,16 @@ export default function VentasPage() {
                 <div className="w-8 h-8 bg-blue-50 rounded-xl flex items-center justify-center"><ShoppingBag className="h-4 w-4 text-blue-600" /></div>
               </div>
               <p className="text-2xl font-black text-neutral-800">{pedidosResumen.length}</p>
+              {pedidosResumen.length > 0 && (
+                <div className="space-y-1 mt-3">
+                  {CANALES.filter(c => porCanal[c.key]).map(c => (
+                    <div key={c.key} className="flex justify-between items-center">
+                      <span className="text-neutral-500 text-xs">{c.label}</span>
+                      <span className="text-neutral-700 text-xs font-bold">{porCanal[c.key]}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="bg-white rounded-2xl border border-neutral-100 p-5 shadow-sm">
               <div className="flex items-center justify-between mb-3">
