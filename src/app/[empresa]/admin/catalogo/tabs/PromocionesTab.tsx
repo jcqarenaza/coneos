@@ -70,7 +70,7 @@ export default function PromocionesTab() {
         .eq('empresa_id', ctx.empresaId)
         .order('created_at', { ascending: false }),
       supabase.from('productos').select('id, nombre, activo, categoria_id, orden').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
-      supabase.from('presentaciones').select('id, nombre, precio, producto_id, activo').eq('empresa_id', ctx.empresaId).order('orden'),
+      supabase.from('presentaciones').select('id, nombre, precio, producto_id, activo').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
       supabase.from('categorias').select('id, nombre, orden').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
     ])
     setPromos(((ps ?? []) as Promo[]).map(p => ({ ...p, promo_slots: [...(p.promo_slots ?? [])].sort((a, b) => a.orden - b.orden) })))

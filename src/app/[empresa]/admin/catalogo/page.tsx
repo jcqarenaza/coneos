@@ -116,7 +116,9 @@ export default function CatalogoPage() {
   }
   async function softDeletePres(pres: Presentacion) {
     if (!(await confirmar(`¿Eliminar la presentación "${pres.nombre}"?`, { peligro: true, confirmarLabel: 'Eliminar' }))) return
-    await createClient().from('presentaciones').update({ activo: false }).eq('id', pres.id)
+    // Eliminar SUAVE: queda guardada (los pedidos, el stock y el arqueo la siguen referenciando) pero sale de la venta y del admin
+    const { error } = await createClient().from('presentaciones').update({ activo: false, deleted_at: new Date().toISOString() }).eq('id', pres.id)
+    if (error) avisar('No se pudo eliminar la presentación: ' + error.message)
     load(true)
   }
   // Visibilidad por canal (GO CTO 03/10): la escritura va por el SERVER
@@ -195,7 +197,7 @@ export default function CatalogoPage() {
     const [{ data: cats }, { data: prods }, { data: pres }, { data: grps }, { data: ops }, { data: pg }] = await Promise.all([
       supabase.from('categorias').select('*').eq('empresa_id', ctx.empresaId).order('orden'),
       supabase.from('productos').select('*, visible_delivery, visible_mesa, visible_takeaway').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
-      supabase.from('presentaciones').select('*').eq('empresa_id', ctx.empresaId).order('orden'),
+      supabase.from('presentaciones').select('*').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
       supabase.from('grupos_opciones').select('*').eq('empresa_id', ctx.empresaId).order('orden'),
       supabase.from('opciones').select('*').eq('empresa_id', ctx.empresaId).is('deleted_at', null).order('orden'),
       supabase.from('presentacion_grupos').select('presentacion_id, grupo_id'),
@@ -410,8 +412,10 @@ export default function CatalogoPage() {
     setSaving(false); setModalPres(false); load(true)
   }
   async function deletePres(id: string) {
-    if (!(await confirmar('¿Eliminar presentación?', { peligro: true, confirmarLabel: 'Eliminar' }))) return
-    await createClient().from('presentaciones').delete().eq('id', id)
+    if (!(await confirmar('¿Eliminar presentación? Sale de la venta; su historial queda guardado.', { peligro: true, confirmarLabel: 'Eliminar' }))) return
+    // Eliminar SUAVE (antes era un delete físico y la base lo rechazaba si la presentación tenía pedidos: 409)
+    const { error } = await createClient().from('presentaciones').update({ activo: false, deleted_at: new Date().toISOString() }).eq('id', id)
+    if (error) avisar('No se pudo eliminar la presentación: ' + error.message)
     load(true)
   }
 
