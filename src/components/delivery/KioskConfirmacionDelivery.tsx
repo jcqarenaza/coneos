@@ -313,7 +313,9 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
   // modo la transferencia exige comprobante ANTES de crear el pedido — "sin
   // captura → no crear". La captura NO equivale a pago acreditado: el pedido
   // nace PENDING_PAYMENT igual (semántica prepago-declarado).
-  const prepagoTA = esTakeaway && pagosSucursal !== null && !pagosSucursal.acepta_efectivo
+  // DELIVERY (Luci / JC 11/12): la transferencia SIEMPRE exige el comprobante antes de crear el pedido (Caja no ve pedidos sin comprobante).
+  const prepagoTA = !esTakeaway || (pagosSucursal !== null && !pagosSucursal.acepta_efectivo)
+  const intentosSubida = useRef(0)
 
   async function confirmarPago() {
     setErrorPedido(null)
@@ -367,7 +369,12 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
       p = pedidoRef.current
       if (!p) return
     }
-    if (captura) await subirCaptura(p.id) // la API sube y guarda la URL en el pedido
+    if (captura) {
+      const ok = await subirCaptura(p.id) // la API sube y guarda la URL en el pedido
+      // Con comprobante obligatorio, si la subida falla NO se da el pedido por confirmado: se reintenta (hasta 2 veces; después sigue, como antes)
+      intentosSubida.current += 1
+      if (!ok && prepagoTA && intentosSubida.current < 2) { setErrorPedido('No pudimos subir tu comprobante. Tocá "Ya realicé la transferencia" para reintentar.'); return }
+    }
     onPedidoCreado(p.numero, p.codigo)
     setPaso('exito')
   }
