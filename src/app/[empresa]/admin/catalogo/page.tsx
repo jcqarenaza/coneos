@@ -679,6 +679,7 @@ export default function CatalogoPage() {
               {expandida && <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2 mb-3">
                 {saboresCat.map(op => (
                   <div key={op.id} className="bg-white rounded-xl border border-neutral-100 overflow-hidden shadow-sm">
+                    <div className="relative">
                     {op.imagen_url ? (
                       <div className="w-full h-20 overflow-hidden bg-neutral-50">
                         <img src={op.imagen_url} alt={op.nombre} className="object-cover w-full h-full" />
@@ -688,6 +689,8 @@ export default function CatalogoPage() {
                         {op.emoji ? <span className="text-3xl">{op.emoji}</span> : <span className="text-2xl font-black text-neutral-200">{op.nombre?.[0]?.toUpperCase() ?? '·'}</span>}
                       </div>
                     )}
+                    {op.es_novedad && <span title="Novedad" aria-label="Novedad" className="absolute top-1 left-1 text-sm leading-none px-1.5 py-1 rounded-full bg-white/90 shadow-sm">⭐</span>}
+                    </div>
                     <div className="p-2 flex items-center justify-between gap-1">
                       <p className="text-neutral-800 text-xs font-semibold truncate">{op.nombre}</p>
                       <div className="flex items-center gap-0.5 flex-shrink-0">
