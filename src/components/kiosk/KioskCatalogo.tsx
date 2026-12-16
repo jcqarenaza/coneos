@@ -77,6 +77,9 @@ export default function KioskCatalogo({ dispositivo, config, carrito, categoriaI
   const [categoriaActiva, setCategoriaActiva] = useState<Categoria | null>(null)
   const [cantidad, setCantidad] = useState<Record<string, Record<string, number>>>({})
   const [cola, setCola] = useState<PendienteSabores[]>([])
+  // Componentes de combo SIN opciones (ej. kilo de Limón fijo): esperan a que se completen los sabores del resto del combo.
+  // Si el cliente vuelve atrás, se descartan: nunca queda un combo a medias en el carrito (el server lo rechaza: PROMO_SLOTS_INVALIDOS).
+  const [fijosPromo, setFijosPromo] = useState<Omit<ItemCarrito, 'id'>[]>([])
   const [colaIndex, setColaIndex] = useState(0)
   const [opcionesSeleccionadas, setOpcionesSeleccionadas] = useState<Opcion[]>([])
   const [grupoActivo, setGrupoActivo] = useState<string | null>(null)
@@ -277,12 +280,13 @@ export default function KioskCatalogo({ dispositivo, config, carrito, categoriaI
   // Precio visual: el primer componente carga promo.precio, el resto $0 (el server reprorratea igual).
   function encolarPromo(promo: Promo, combo_ref: string, elecciones: { slot: PromoSlotAPI; pres: Presentacion; prod: Producto }[]) {
     const nuevaCola: PendienteSabores[] = []
+    const fijos: Omit<ItemCarrito, 'id'>[] = []
     elecciones.forEach((e, i) => {
       const ctx: PromoCtx = { promo_id: promo.id, combo_ref, promo_slot_id: e.slot.id, promo_nombre: promo.nombre, slot_titulo: e.slot.titulo, precio_asignado: i === 0 ? Number(promo.precio) : 0 }
       if (e.pres.permite_opciones) {
         nuevaCola.push({ presentacion: e.pres, producto: e.prod, numero: 1, total: 1, promo: ctx })
       } else {
-        onAgregar({
+        fijos.push({
           presentacion_id: e.pres.id, nombre_producto: `🎁 ${promo.nombre}`,
           nombre_presentacion: `${e.slot.titulo ? e.slot.titulo + ': ' : ''}${e.prod.nombre} ${e.pres.nombre}`,
           precio: ctx.precio_asignado, cantidad: 1, opciones: [],
@@ -291,8 +295,11 @@ export default function KioskCatalogo({ dispositivo, config, carrito, categoriaI
       }
     })
     if (nuevaCola.length > 0) {
+      // Hay sabores por elegir: los componentes fijos se suman recién cuando el cliente termina el último sabor.
+      setFijosPromo(fijos)
       setCola(nuevaCola); setColaIndex(0); setOpcionesSeleccionadas([]); setGrupoActivo(null); setPaso('opciones')
     } else {
+      fijos.forEach(f => onAgregar(f))
       setAgregado(true)
       setTimeout(() => setAgregado(false), 900)
     }
@@ -373,6 +380,7 @@ export default function KioskCatalogo({ dispositivo, config, carrito, categoriaI
     const siguiente = colaIndex + 1
     if (siguiente < cola.length) { setColaIndex(siguiente); setOpcionesSeleccionadas([]); setGrupoActivo(null) }
     else {
+      if (fijosPromo.length > 0) { fijosPromo.forEach(f => onAgregar(f)); setFijosPromo([]) }
       setAgregado(true)
       setTimeout(() => { setAgregado(false); setCola([]); setColaIndex(0); setOpcionesSeleccionadas([]); setCantidad({}); setPaso('categorias'); setCategoriaActiva(null) }, 900)
     }
@@ -381,7 +389,7 @@ export default function KioskCatalogo({ dispositivo, config, carrito, categoriaI
   function volverPaso() {
     if (paso === 'opciones') {
       if (colaIndex > 0) { setColaIndex(colaIndex - 1); setOpcionesSeleccionadas([]) }
-      else { setPaso(categoriaActiva ? 'productos' : 'categorias'); setCola([]); setColaIndex(0); setOpcionesSeleccionadas([]) }
+      else { setPaso(categoriaActiva ? 'productos' : 'categorias'); setCola([]); setColaIndex(0); setOpcionesSeleccionadas([]); setFijosPromo([]) }
     } else if (paso === 'productos') {
       setPaso('categorias')
       // NO reseteamos categoriaActiva ni cantidad — el usuario puede volver a entrar
