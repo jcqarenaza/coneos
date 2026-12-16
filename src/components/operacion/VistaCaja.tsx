@@ -633,6 +633,12 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
     if (hasta === 'transferencia' && seFactura && !facturado) efecto = ' Se factura automáticamente.'
     else if (hasta === 'efectivo' && facturado && !seFactura) efecto = ' El pedido ya estaba facturado: se emite la Nota de Crédito automáticamente.'
     else if (hasta === 'efectivo') efecto = ' No se factura.'
+    // Caso fiscal delicado: ya hay factura y se paga en efectivo → se anula con Nota de Crédito (no se deshace).
+    if (hasta === 'efectivo' && facturado && !seFactura) {
+      return await confirmar(
+        `El pedido #${p.numero_pedido} YA ESTÁ FACTURADO (figura como ${nombreMedio(p.metodo_pago)}). Si se pagó en efectivo, se emite ahora la Nota de Crédito que anula la factura. Esto NO se puede deshacer. ¿Confirmás que se pagó en efectivo?`,
+        { titulo: '⚠️ Se emite una Nota de Crédito', confirmarLabel: 'Sí, se pagó en efectivo — emitir NC', cancelarLabel: 'No, dejar como está', peligro: true })
+    }
     return await confirmar(
       `${yaCobrado ? 'El pedido figura como' : 'El cliente eligió'} ${nombreMedio(p.metodo_pago)}. ¿Se ${yaCobrado ? 'pagó' : 'cobra'} en ${nombreMedio(hasta)}?${efecto}`,
       { titulo: 'Cambiar medio de pago', confirmarLabel: `Sí, es ${hasta === 'efectivo' ? 'efectivo' : 'transferencia'}`, cancelarLabel: 'No, cancelar', peligro: false })
