@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { acreditarPuntosPedido } from '@/lib/beneficios'
 import { buscarPaymentPorPedido } from '@/lib/pagos/mp'
 import { facturarSiCorresponde } from '@/lib/facturacion/facturar'
+import { aplicarMedioPago, esMedioCambiable } from '@/lib/pedidos/medio-pago'
 import { pedidosRetenidos, CODIGO_RETENIDO, MENSAJE_RETENIDO, type Db } from '@/lib/pedidos/revision'
 
 // GET ?pedido_id= → estado mínimo del pedido, para que kiosk/delivery (anónimos)
@@ -51,11 +52,11 @@ const CONDS_VALIDAS = [1, 4, 5, 6] // RI, Exento, Cons. Final, Monotributo (cód
 // detalle_facturable } — se persiste en el pedido ANTES del cambio de estado
 // (facturarSiCorresponde lo lee después). Sin receptor: flujo byte a byte igual.
 export async function POST(request: Request) {
-  const { pedido_id, estado_nuevo, operador_id, receptor } = await request.json()
+  const { pedido_id, estado_nuevo, operador_id, receptor, metodo_real } = await request.json()
   const supabase = createAdminClient()
   const { data: pedido } = await supabase
     .from('pedidos')
-    .select('estado, metodo_pago, pagado, total, notas, empresa_id, sucursal_id, mp_credencial_id, descuento_cobro')
+    .select('estado, metodo_pago, pagado, total, notas, empresa_id, sucursal_id, mp_credencial_id, descuento_cobro, tipo_pedido')
     .eq('id', pedido_id)
     .single()
   if (!pedido) {
@@ -100,6 +101,23 @@ export async function POST(request: Request) {
       // inaccesible → fail-open controlado (a): MP caído no frena la caja,
       // pero la marca queda para siempre (operador ya queda en el log)
       mpExtras = { pagado: true, notas: conNota('MP payment manual — no verificado por Mercado Pago') }
+    }
+  }
+
+  // ══ CAMBIO DE MEDIO AL COBRAR (JC 16/12) ══
+  // Caja cobra con el medio REAL (efectivo o transferencia). Si difiere de lo que
+  // eligió el cliente, se corrige ANTES de pasar a cobrado: así la facturación
+  // automática, el ticket y el cierre de caja salen con el medio verdadero.
+  // Solo efectivo <-> transferencia, solo al cobrar por primera vez.
+  if (metodo_real !== undefined && metodo_real !== null) {
+    if (estado_nuevo !== 'PAID' || pedido.estado !== 'PENDING_PAYMENT' || !esMedioCambiable(metodo_real) || !esMedioCambiable(pedido.metodo_pago)) {
+      return NextResponse.json({ error: 'Este pedido no admite cambio de medio de pago.' }, { status: 400 })
+    }
+    if (metodo_real !== pedido.metodo_pago) {
+      // Delivery: efectivo = cobra el cadete en la puerta (pagado false); transferencia = ya cobrado.
+      const extra = pedido.tipo_pedido === 'delivery' ? { pagado: metodo_real === 'transferencia' } : {}
+      const okMedio = await aplicarMedioPago(supabase as unknown as Db, pedido_id, pedido.metodo_pago, metodo_real, operador_id || null, extra)
+      if (!okMedio) return NextResponse.json({ error: 'No se pudo cambiar el medio de pago (¿ya lo cambió otra caja?). Recargá.' }, { status: 409 })
     }
   }
 

@@ -622,15 +622,60 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
     } catch { return true }
   }
 
-  async function cambiarEstado(pedidoId: string, estadoNuevo: string, receptor?: ReturnType<typeof receptorActivo>): Promise<boolean> {
+  // ══ CAMBIO DE MEDIO DE PAGO (JC 16/12) — Caja corrige el medio real ══
+  const nombreMedio = (m: string | null | undefined) => m === 'efectivo' ? '💵 Efectivo' : m === 'transferencia' ? '📲 Transferencia' : m === 'debito' ? '💳 Débito' : m === 'credito' ? '💳 Crédito' : '📱 Mercado Pago'
+  const medioCambiable = (m: string | null | undefined): m is 'efectivo' | 'transferencia' => m === 'efectivo' || m === 'transferencia'
+  // Confirmación con las consecuencias fiscales, para que el operador sepa qué pasa.
+  async function confirmarCambioMedio(p: Pedido, hasta: 'efectivo' | 'transferencia', yaCobrado: boolean): Promise<boolean> {
+    const seFactura = factRef.current.activa && factRef.current.metodos.includes(hasta)
+    const facturado = (p.facturas ?? []).some(f => f.estado === 'emitida')
+    let efecto = ''
+    if (hasta === 'transferencia' && seFactura && !facturado) efecto = ' Se factura automáticamente.'
+    else if (hasta === 'efectivo' && facturado && !seFactura) efecto = ' El pedido ya estaba facturado: se emite la Nota de Crédito automáticamente.'
+    else if (hasta === 'efectivo') efecto = ' No se factura.'
+    return await confirmar(
+      `${yaCobrado ? 'El pedido figura como' : 'El cliente eligió'} ${nombreMedio(p.metodo_pago)}. ¿Se ${yaCobrado ? 'pagó' : 'cobra'} en ${nombreMedio(hasta)}?${efecto}`,
+      { titulo: 'Cambiar medio de pago', confirmarLabel: `Sí, es ${hasta === 'efectivo' ? 'efectivo' : 'transferencia'}`, cancelarLabel: 'No, cancelar', peligro: false })
+  }
+  // Cobrar un pedido pendiente con el medio REAL (efectivo/transferencia)
+  async function medioAlCobrar(p: Pedido, hasta: 'efectivo' | 'transferencia'): Promise<{ ok: boolean; metodoReal?: 'efectivo' | 'transferencia' }> {
+    if (!medioCambiable(p.metodo_pago) || p.metodo_pago === hasta) return { ok: true }
+    if (!(await confirmarCambioMedio(p, hasta, false))) return { ok: false }
+    return { ok: true, metodoReal: hasta }
+  }
+  // Corregir el medio de un pedido ya cobrado
+  async function cambiarMedioPostCobro(p: Pedido, hasta: 'efectivo' | 'transferencia') {
+    if (!(await confirmarCambioMedio(p, hasta, true))) return
+    setProcesando(true)
+    try {
+      const res = await fetch('/api/pedidos/medio-pago', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pedido_id: p.id, metodo_nuevo: hasta, operador_id: sesion.operador.id }),
+      })
+      const d = await res.json().catch(() => null)
+      cargarPedidosRef.current()
+      if (!res.ok || !d?.ok) { await avisar(d?.error ?? 'No se pudo cambiar el medio de pago.', { titulo: 'No se cambió' }); return }
+      setSeleccionado(prev => prev && prev.id === p.id ? { ...prev, metodo_pago: hasta } : prev)
+      if (d.aviso) await avisar(d.aviso, { titulo: 'Revisá la factura' })
+    } finally { setProcesando(false) }
+  }
+
+  async function cambiarEstado(pedidoId: string, estadoNuevo: string, receptor?: ReturnType<typeof receptorActivo>, metodoReal?: 'efectivo' | 'transferencia'): Promise<boolean> {
     if (estadoNuevo === 'PAID' && !(await confirmarSiHayRepetido(pedidoId))) return false
     setProcesando(true)
     if (estadoNuevo === 'DELIVERED') setEntregado(false)
     const resEstado = await fetch('/api/pedidos/estado', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pedido_id: pedidoId, estado_nuevo: estadoNuevo, operador_id: sesion.operador.id, ...(receptor ? { receptor } : {}) }),
+      body: JSON.stringify({ pedido_id: pedidoId, estado_nuevo: estadoNuevo, operador_id: sesion.operador.id, ...(receptor ? { receptor } : {}), ...(metodoReal ? { metodo_real: metodoReal } : {}) }),
     })
+    // Cambio de medio al cobrar rechazado por el server: nada se cobró.
+    if (metodoReal && !resEstado.ok && resEstado.status !== 409) {
+      const dErr = await resEstado.json().catch(() => null)
+      cargarPedidosRef.current(); setProcesando(false)
+      await avisar(dErr?.error ?? 'No se pudo cobrar con ese medio de pago.', { titulo: 'No se cobró' })
+      return false
+    }
     // COMPUERTA DE REVISIÓN DE DUPLICADO (CTO 14/11): el servidor rechazó el avance (409 REVISION_DUPLICADO). Nada se cobró ni se preparó:
     // no seguir con comanda/ticket (los llamadores usan este false) y mostrar la Revisión.
     if (resEstado.status === 409) {
@@ -1502,8 +1547,10 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
                         la entrega del cadete lo marca). Aceptar solo habilita
                         la preparación. */}
                     <button onClick={async () => {
-                        const cobraCadete = seleccionado.tipo_pedido === 'delivery' && seleccionado.metodo_pago === 'efectivo'
-                        if (!(await cambiarEstado(seleccionado.id, 'PAID', receptorActivo()))) return
+                        const cm = await medioAlCobrar(seleccionado, 'efectivo')
+                        if (!cm.ok) return
+                        const cobraCadete = seleccionado.tipo_pedido === 'delivery' && (cm.metodoReal ?? seleccionado.metodo_pago) === 'efectivo'
+                        if (!(await cambiarEstado(seleccionado.id, 'PAID', receptorActivo(), cm.metodoReal))) return
                         if (comandaAutoRef.current) comandaAutomatica(seleccionado.id)
                         // JC 29/09: con cobro del cadete NO sale ticket al aceptar —
                         // acá no se cobró nada. Si la sucursal usa ticket automático,
@@ -1515,12 +1562,21 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
                       className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-bold text-base transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm">
                       {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : (seleccionado.tipo_pedido === 'delivery' && seleccionado.metodo_pago === 'efectivo' ? '✓ Aceptar pedido — 💵 cobra el cadete' : '✓ Cobrar efectivo')}
                     </button>
-                    <button onClick={async () => { const r = receptorActivo(); if (!(await cambiarEstado(seleccionado.id, 'PAID', r))) return; if (comandaAutoRef.current) comandaAutomatica(seleccionado.id); setModalComprobante(true) }} disabled={procesando || !receptorListo}
+                    <button onClick={async () => { const r = receptorActivo(); const cm = await medioAlCobrar(seleccionado, 'transferencia'); if (!cm.ok) return; if (!(await cambiarEstado(seleccionado.id, 'PAID', r, cm.metodoReal))) return; if (comandaAutoRef.current) comandaAutomatica(seleccionado.id); setModalComprobante(true) }} disabled={procesando || !receptorListo}
                       className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-base transition-colors disabled:opacity-50 shadow-sm">
                       📱 Cobrar transferencia
                     </button>
                     </>)}
                   </>)}
+                  {['PAID', 'PREPARING', 'READY', 'DELIVERED'].includes(seleccionado.estado) && medioCambiable(seleccionado.metodo_pago) && !seleccionado.revision && seleccionado.numero_mesa == null && (
+                    <div className="flex items-center justify-between gap-2 mb-1 px-1">
+                      <span className="text-xs text-neutral-500">Medio de pago: <b className="text-neutral-700">{nombreMedio(seleccionado.metodo_pago)}</b></span>
+                      <button onClick={() => cambiarMedioPostCobro(seleccionado, seleccionado.metodo_pago === 'efectivo' ? 'transferencia' : 'efectivo')} disabled={procesando}
+                        className="text-xs font-bold px-3 py-1.5 rounded-full bg-neutral-100 text-neutral-600 hover:bg-neutral-200 transition-colors disabled:opacity-50">
+                        🔄 Cambiar a {seleccionado.metodo_pago === 'efectivo' ? '📲 Transferencia' : '💵 Efectivo'}
+                      </button>
+                    </div>
+                  )}
                   {seleccionado.estado === 'PREPARING' && (
                     <button onClick={() => cambiarEstado(seleccionado.id, 'READY')} disabled={procesando}
                       className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-bold text-base transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm">
