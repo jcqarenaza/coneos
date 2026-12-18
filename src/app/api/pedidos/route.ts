@@ -7,6 +7,8 @@ import { estaAbierto, diaOperativo, diaHabilita, diaSemanaAR, horaMinutosAR, typ
 import { canalDePedido } from '@/lib/pagos/mp'
 import { calcularHuella, reclamarOperacion, soloDigitos, esUuid, errorProbadoSinPedido, MENSAJE_REPETIDO, MENSAJE_PEDIDO_ACTIVO, esAlcanceBloqueo, leerLlaveBloqueo } from '@/lib/pedidos/repetidos'
 import { promoPedible, type VigenciaPromo } from '@/lib/promos/vigencia'
+import { aplicarSaborFijo } from '@/lib/pedidos/sabor-fijo'
+import type { Db } from '@/lib/pedidos/revision'
 
 export async function POST(request: Request) {
   const body = await request.json()
@@ -571,6 +573,8 @@ export async function POST(request: Request) {
   try {
     const pidSab = (pedido as { id?: string })?.id
     if (pidSab) {
+      // SABOR FIJO (JC 18/12): presentaciones con sabor único (ej. "Helado de Limón 1 Kg" de las promos) guardan su opción ANTES de descontar
+      await aplicarSaborFijo(supabase as unknown as Db, pidSab, empresa_id)
       const { data: rs, error: eSab } = await supabase.rpc('descontar_sabores_pedido', { p_empresa: empresa_id, p_pedido: pidSab })
       if (eSab) { if (eSab.code !== 'PGRST202' && eSab.code !== '42883') console.error('[pedidos] stock de sabores no descontado (pedido intacto):', eSab.message) }
       else if (Array.isArray((rs as { faltantes?: unknown[] } | null)?.faltantes)) avisoSabores = (rs as { faltantes: unknown[] }).faltantes
