@@ -94,6 +94,11 @@ export async function POST(request: Request) {
           pedido_item_opciones(nombre_snap, emoji_snap))`)
       .eq('empresa_id', emp.id).eq('id', ref).maybeSingle()
     if (!p) return NextResponse.json({ ok: true, encontrado: false })
+    // Comprobante recibido: solo un booleano. La RUTA del archivo es privada
+    // y jamás viaja en este JSON público.
+    const { data: filaComp } = await supabase.from('pedidos')
+      .select('captura_transferencia_url').eq('id', p.id).maybeSingle()
+    const comprobante_recibido = !!(filaComp as unknown as { captura_transferencia_url: string | null } | null)?.captura_transferencia_url
     // Vuelta a la tienda (JC 29/09): la pantalla del pedido era un callejón
     // sin salida en PWA — el server arma el link al canal de SU sucursal.
     const { data: sucVuelta } = p.sucursal_id
@@ -107,7 +112,7 @@ export async function POST(request: Request) {
       ? await supabase.from('colaboradores').select('emoji_reparto, alias_publico').eq('id', p.colaborador_id).maybeSingle()
       : { data: null }
     return NextResponse.json({ ok: true, encontrado: true,
-      pedido: { ...p, colaborador_nombre: p.colaborador_nombre ? (colPed?.alias_publico ?? p.colaborador_nombre) : null,
+      pedido: { ...p, comprobante_recibido, colaborador_nombre: p.colaborador_nombre ? (colPed?.alias_publico ?? p.colaborador_nombre) : null,
         colaborador_emoji: colPed?.emoji_reparto ?? '🛵' }, volver_url,
       marca: { nombre: emp.nombre, empresa_id: emp.id,
         primary_color: cfg?.primary_color ?? '#1E3A5F', secondary_color: cfg?.secondary_color ?? '#F5C842',

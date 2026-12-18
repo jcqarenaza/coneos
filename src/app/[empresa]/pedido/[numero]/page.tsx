@@ -16,6 +16,7 @@ interface Pedido {
   colaborador_id: string | null; colaborador_nombre: string | null  // REPARTO V1
   colaborador_emoji?: string | null  // identidad visual (GO CTO 29/09)
   pedido_items: PedidoItem[]
+  comprobante_recibido?: boolean  // transferencia con comprobante ya subido, esperando que Caja lo verifique
 }
 
 interface EmpresaConfig { primary_color: string; secondary_color: string; logo_url: string | null; nombre: string; empresa_id: string; reparto: boolean }
@@ -121,6 +122,11 @@ export default function PedidoPage() {
 
   const idxActual = pasosTimeline.indexOf(pedido.estado)
 
+  // Transferencia con comprobante subido y Caja todavía sin confirmar: el cliente
+  // ya hizo su parte, no le decimos "pendiente de pago" — se está verificando.
+  const verificandoPago = pedido.estado === 'PENDING_PAYMENT' && pedido.metodo_pago === 'transferencia' && pedido.comprobante_recibido === true
+  const colorEstado = verificandoPago ? '#F59E0B' : estadoActual.color  // ámbar: ya pagó, falta que Caja verifique (no rojo de "pendiente")
+
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#ffffff' }}>
       {/* Header */}
@@ -135,14 +141,14 @@ export default function PedidoPage() {
         {/* Estado principal */}
         <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-5 mb-4 text-center">
           <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3 shadow-sm"
-            style={{ backgroundColor: `${estadoActual.color}15` }}>
-            <IconoEstado className="h-7 w-7" style={{ color: estadoActual.color }} />
+            style={{ backgroundColor: `${colorEstado}15` }}>
+            <IconoEstado className="h-7 w-7" style={{ color: colorEstado }} />
           </div>
           <p className="text-xs text-neutral-400 uppercase tracking-widest mb-1">Pedido #{pedido.numero_pedido}</p>
-          <h1 className="text-xl font-black mb-1" style={{ color: estadoActual.color }}>
-            {esDelivery ? estadoDeliveryLabel(pedido.estado, pedido.colaborador_nombre, pedido.colaborador_emoji) : estadoActual.label}
+          <h1 className="text-xl font-black mb-1" style={{ color: colorEstado }}>
+            {verificandoPago ? 'Verificando tu pago' : esDelivery ? estadoDeliveryLabel(pedido.estado, pedido.colaborador_nombre, pedido.colaborador_emoji) : estadoActual.label}
           </h1>
-          <p className="text-neutral-400 text-sm">{estadoActual.desc}</p>
+          <p className="text-neutral-400 text-sm">{verificandoPago ? 'Recibimos tu comprobante. Estamos verificando tu pago; apenas lo confirmemos empezamos a preparar tu pedido.' : estadoActual.desc}</p>
         </div>
 
         {/* ═══ REPARTO V1 — mapa en vivo: SOLO delivery + READY + cadete + módulo ON ═══ */}
