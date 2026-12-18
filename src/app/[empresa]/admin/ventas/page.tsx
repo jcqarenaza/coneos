@@ -293,6 +293,13 @@ export default function VentasPage() {
   pedidosResumen.forEach(p => { const c = canalDe(p.tipo_pedido); porCanal[c] = (porCanal[c] ?? 0) + 1 })
   // Helado por kilo: desglosar por presentación; gramos por presentación para el ranking de sabores
   const GRAMOS: Record<string, number> = { '1 Kg': 1000, '1/2 Kg': 500, '1/4 Kg': 250 }
+  // Los componentes de una promo guardan la presentación con el nombre del slot adelante
+  // ("Limón: Helado de Limón 1 Kg", "Pote 1: Helado artesanal 1/4 Kg"): el peso se lee del final.
+  const gramosDe = (pres: string): number => {
+    if (GRAMOS[pres] != null) return GRAMOS[pres]
+    const m = /(1\/2|1\/4|1) Kg$/i.exec((pres ?? '').trim())
+    return m ? GRAMOS[`${m[1]} Kg`] ?? 0 : 0
+  }
   const porProducto: Record<string, { nombre: string; cantidad: number; total: number; promos: Set<string>; sabores: Record<string, { nombre: string; emoji: string | null; gramos: number; veces: number }> }> = {}
   const porSabor: Record<string, { nombre: string; emoji: string | null; gramos: number; veces: number }> = {}
   pedidosResumen.forEach(p => {
@@ -307,7 +314,7 @@ export default function VentasPage() {
       // Sabores: helado por kilo reparte gramos entre sabores; baldes/tortas cuentan por variedad elegida
       const ops = item.pedido_item_opciones ?? []
       if (ops.length > 0) {
-        const gPorSabor = esHeladoKilo ? (GRAMOS[item.nombre_presentacion_snap] / ops.length) * item.cantidad : 0
+        const gPorSabor = (gramosDe(item.nombre_presentacion_snap) / ops.length) * item.cantidad
         ops.forEach(op => {
           const sk = op.nombre_snap
           if (!porSabor[sk]) porSabor[sk] = { nombre: sk, emoji: op.emoji_snap, gramos: 0, veces: 0 }
