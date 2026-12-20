@@ -24,7 +24,7 @@
 import { useEffect, useState } from 'react'
 import RegistroVisita from '@/components/RegistroVisita'
 
-interface Canal { configurado: boolean; horarios?: { desde: string; hasta: string }[]; visible?: boolean; disponible: boolean; anticipado?: boolean; motivo: string | null; proximo: string | null; mensaje?: string | null; url: string }
+interface Canal { configurado: boolean; horarios?: { desde: string; hasta: string }[]; horario_publico?: string | null; visible?: boolean; disponible: boolean; anticipado?: boolean; motivo: string | null; proximo: string | null; mensaje?: string | null; url: string }
 interface Contexto {
   nombre: string
   sucursal_nombre: string
@@ -156,7 +156,9 @@ export default function EntradaPedidosPage() {
                   <p className="text-lg font-black text-neutral-800">{emoji} {titulo}</p>
                   <p className="text-xs text-neutral-400">{sub}</p>
                   {dir && <p className="text-sm font-bold text-neutral-700 mt-0.5">📍 {dir}</p>}
-                  {(canal.horarios?.length ?? 0) > 0 && <p className="text-xs font-semibold text-neutral-600 mt-1">🕗 {titulo === 'Delivery' ? 'Repartimos' : 'Atendemos'}: {canal.horarios!.map(h => `${h.desde} a ${h.hasta}`).join(' y ')} hs</p>}
+                  {canal.horario_publico
+                    ? <p className="text-xs font-semibold text-neutral-600 mt-1">🕗 {canal.horario_publico}</p>
+                    : (canal.horarios?.length ?? 0) > 0 && <p className="text-xs font-semibold text-neutral-600 mt-1">🕗 Atendemos: {canal.horarios!.map(h => `${h.desde} a ${h.hasta}`).join(' y ')} hs</p>}
                   {canal.disponible
                     ? (canal.anticipado
                         ? <p className="text-sm font-semibold text-amber-600 mt-1">🟠 Abre a las {canal.proximo} — pedí ahora</p>

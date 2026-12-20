@@ -112,6 +112,14 @@ export async function GET(request: Request) {
       .eq('sucursal_id', sucursal.id).maybeSingle(),
   ])
 
+  // Texto de horario para el CLIENTE (opcional, lo escribe el negocio). Lectura aparte y tolerante: si la columna
+  // todavía no existe, no afecta en nada a la disponibilidad de los canales.
+  const [{ data: hpD }, { data: hpT }] = await Promise.all([
+    supabase.from('delivery_config').select('horario_publico').eq('sucursal_id', sucursal.id).maybeSingle(),
+    supabase.from('takeaway_config').select('horario_publico').eq('sucursal_id', sucursal.id).maybeSingle(),
+  ])
+  const textoPublico = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null)
+
   // DELIVERY — configurado = módulo ON y dispositivo activo y config activa
   const deliveryConfigurado = modulos.delivery === true && !!dispDelivery && dc?.activo === true
   let deliveryDisponible = false
@@ -208,8 +216,8 @@ export async function GET(request: Request) {
     // ya opera en producción vía /api/device/verify). El token, si vino, lo
     // transporta la PAGE como passthrough — este endpoint no lo conoce.
     servicios: {
-      delivery: { configurado: deliveryConfigurado, horarios: franjasPublicas(dc?.horarios), visible: dc?.mostrar_en_app !== false, disponible: deliveryDisponible, motivo: deliveryMotivo, proximo: deliveryProximo, url: `/${empresa.slug}/delivery/${sucursal.slug}` },
-      takeaway: { configurado: taConfigurado, horarios: franjasPublicas(tc?.horarios), visible: tc?.mostrar_en_app !== false, disponible: taDisponible || taAnticipado, anticipado: taAnticipado, motivo: taMotivo, proximo: taProximo, mensaje: taMensaje, url: `/${empresa.slug}/takeaway/${sucursal.slug}` },
+      delivery: { configurado: deliveryConfigurado, horario_publico: textoPublico((hpD as { horario_publico?: unknown } | null)?.horario_publico), visible: dc?.mostrar_en_app !== false, disponible: deliveryDisponible, motivo: deliveryMotivo, proximo: deliveryProximo, url: `/${empresa.slug}/delivery/${sucursal.slug}` },
+      takeaway: { configurado: taConfigurado, horarios: franjasPublicas(tc?.horarios), horario_publico: textoPublico((hpT as { horario_publico?: unknown } | null)?.horario_publico), visible: tc?.mostrar_en_app !== false, disponible: taDisponible || taAnticipado, anticipado: taAnticipado, motivo: taMotivo, proximo: taProximo, mensaje: taMensaje, url: `/${empresa.slug}/takeaway/${sucursal.slug}` },
     },
   })
 }

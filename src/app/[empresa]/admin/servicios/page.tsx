@@ -34,8 +34,8 @@ interface Sucursal { id: string; nombre: string; slug: string }
 
 type PorDia = Partial<Record<string, Franja[]>>
 interface NegocioCfg { horario_general: Franja[]; mensaje_cerrado: string; tolerancia_cierre: number; dias_apertura: number[] | null; horario_por_dia: PorDia | null }
-interface DeliveryCfg { activo: boolean; pausado: boolean; mensaje_pausa: string; horarios: Franja[]; mensaje_fuera_horario: string; tolerancia_cierre: number; costo_envio: number; envio_al_cadete: boolean; mostrar_en_app: boolean; permitir_programado: boolean }
-interface TaCfg { activo: boolean; horarios: Franja[]; mensaje_fuera_horario: string; tolerancia_cierre: number; costo_servicio: number; acepta_anticipado: boolean; mostrar_en_app: boolean }
+interface DeliveryCfg { horario_publico: string; activo: boolean; pausado: boolean; mensaje_pausa: string; horarios: Franja[]; mensaje_fuera_horario: string; tolerancia_cierre: number; costo_envio: number; envio_al_cadete: boolean; mostrar_en_app: boolean; permitir_programado: boolean }
+interface TaCfg { horario_publico: string; activo: boolean; horarios: Franja[]; mensaje_fuera_horario: string; tolerancia_cierre: number; costo_servicio: number; acepta_anticipado: boolean; mostrar_en_app: boolean }
 
 // ── Editor de franjas horarias (compartido por las tres tarjetas) ──
 function FranjasEditor({ franjas, onChange, deshabilitado }: { franjas: Franja[]; onChange: (f: Franja[]) => void; deshabilitado?: boolean }) {
@@ -114,8 +114,8 @@ export default function ServiciosPage() {
     setCargando(true)
     const [{ data: suc }, { data: dc }, { data: tc }, { data: cfg }] = await Promise.all([
       supabase.from('sucursales').select('horario_general, mensaje_cerrado, tolerancia_cierre, dias_apertura, horario_por_dia').eq('id', sucId).maybeSingle(),
-      supabase.from('delivery_config').select('activo, pausado, mensaje_pausa, horarios, mensaje_fuera_horario, tolerancia_cierre, costo_envio, envio_al_cadete, mostrar_en_app, permitir_programado').eq('sucursal_id', sucId).maybeSingle(),
-      supabase.from('takeaway_config').select('activo, horarios, mensaje_fuera_horario, tolerancia_cierre, costo_servicio, acepta_anticipado, mostrar_en_app').eq('sucursal_id', sucId).maybeSingle(),
+      supabase.from('delivery_config').select('horario_publico, activo, pausado, mensaje_pausa, horarios, mensaje_fuera_horario, tolerancia_cierre, costo_envio, envio_al_cadete, mostrar_en_app, permitir_programado').eq('sucursal_id', sucId).maybeSingle(),
+      supabase.from('takeaway_config').select('horario_publico, activo, horarios, mensaje_fuera_horario, tolerancia_cierre, costo_servicio, acepta_anticipado, mostrar_en_app').eq('sucursal_id', sucId).maybeSingle(),
       supabase.from('empresa_config').select('modulos, mesas_activo, soporte_nombre, soporte_whatsapp, entrada_unificada').eq('empresa_id', ctx.empresaId).maybeSingle(),
     ])
     const mods = (cfg?.modulos ?? {}) as Record<string, boolean>
@@ -133,6 +133,7 @@ export default function ServiciosPage() {
       tolerancia_cierre: Number(suc?.tolerancia_cierre ?? 5),
     })
     setDelivery({
+      horario_publico: dc?.horario_publico ?? '',
       activo: dc?.activo ?? false,
       pausado: dc?.pausado ?? false,
       mensaje_pausa: dc?.mensaje_pausa ?? '',
@@ -145,6 +146,7 @@ export default function ServiciosPage() {
       permitir_programado: dc?.permitir_programado === true,
     })
     setTa({
+      horario_publico: tc?.horario_publico ?? '',
       activo: tc?.activo ?? false,
       horarios: (tc?.horarios as Franja[] | null) ?? [],
       mensaje_fuera_horario: tc?.mensaje_fuera_horario ?? '',
@@ -202,6 +204,7 @@ export default function ServiciosPage() {
         activo: delivery.activo, pausado: delivery.pausado,
         mensaje_pausa: delivery.mensaje_pausa || null,
         horarios: delivery.horarios,
+        horario_publico: delivery.horario_publico.trim() || null,
         mensaje_fuera_horario: delivery.mensaje_fuera_horario || null,
         tolerancia_cierre: delivery.tolerancia_cierre,
         costo_envio: delivery.costo_envio,
@@ -211,6 +214,7 @@ export default function ServiciosPage() {
       supabase.from('takeaway_config').upsert({
         sucursal_id: sucursalSel, empresa_id: ctx.empresaId,
         activo: ta.activo, horarios: ta.horarios,
+        horario_publico: ta.horario_publico.trim() || null,
         mensaje_fuera_horario: ta.mensaje_fuera_horario || null,
         tolerancia_cierre: ta.tolerancia_cierre,
         costo_servicio: ta.costo_servicio,
@@ -488,6 +492,10 @@ export default function ServiciosPage() {
                   </td>
                   <td className="py-3 pr-3"><Toggle on={delivery.activo} onClick={() => { setSucio(true); setDelivery({ ...delivery, activo: !delivery.activo }) }} /></td>
                   <td className="py-3 pr-3 min-w-[230px]"><FranjasEditor franjas={delivery.horarios} onChange={f => { setSucio(true); setDelivery({ ...delivery, horarios: f }) }} deshabilitado={!delivery.activo} />
+                    <div className="mt-2 pt-2 border-t border-neutral-50">
+                      <p className="text-[11px] font-semibold text-neutral-500 mb-1">Horario que ve el cliente en la app <span className="text-neutral-300">(opcional)</span></p>
+                      <input type="text" maxLength={120} value={delivery.horario_publico} onChange={e => { setSucio(true); setDelivery({ ...delivery, horario_publico: e.target.value }) }} placeholder="Ej: Repartimos de 12 a 17 y de 20 a 01 hs" className="w-full px-2 py-1.5 rounded-lg border border-neutral-200 text-sm bg-white text-neutral-700" />
+                    </div>
                     <div className="flex items-center gap-2 mt-2 pt-2 border-t border-neutral-50" title="Con delivery ABIERTO, el cliente puede elegir una franja futura del día para recibir — el pedido entra igual a Preparación con su hora a la vista">
                       <Toggle on={delivery.permitir_programado} onClick={() => { setSucio(true); setDelivery({ ...delivery, permitir_programado: !delivery.permitir_programado }) }} disabled={!delivery.activo} />
                       <span className="text-[11px] font-semibold text-neutral-500">Permitir entregas programadas <span className="text-neutral-300">(elige franja)</span></span>
@@ -524,6 +532,10 @@ export default function ServiciosPage() {
                   <td className="py-3 pr-3"><Toggle on={ta.activo} onClick={() => { setSucio(true); setTa({ ...ta, activo: !ta.activo }) }} /></td>
                   <td className="py-3 pr-3 min-w-[230px]">
                     <FranjasEditor franjas={ta.horarios} onChange={f => { setSucio(true); setTa({ ...ta, horarios: f }) }} deshabilitado={!ta.activo} />
+                    <div className="mt-2 pt-2 border-t border-neutral-50">
+                      <p className="text-[11px] font-semibold text-neutral-500 mb-1">Horario que ve el cliente en la app <span className="text-neutral-300">(opcional)</span></p>
+                      <input type="text" maxLength={120} value={ta.horario_publico} onChange={e => { setSucio(true); setTa({ ...ta, horario_publico: e.target.value }) }} placeholder="Ej: Retirá de 10 a 00 hs" className="w-full px-2 py-1.5 rounded-lg border border-neutral-200 text-sm bg-white text-neutral-700" />
+                    </div>
                     <div className="flex items-center gap-2 mt-2 pt-2 border-t border-neutral-50" title="Con el TA aún cerrado pero con horario hoy por delante, el cliente puede pedir igual: su pedido entra ya y retira desde la apertura">
                       <Toggle on={ta.acepta_anticipado} onClick={() => { setSucio(true); setTa({ ...ta, acepta_anticipado: !ta.acepta_anticipado }) }} disabled={!ta.activo} />
                       <span className="text-[11px] font-semibold text-neutral-500">Aceptar pedidos antes de abrir <span className="text-neutral-300">(anticipado)</span></span>
