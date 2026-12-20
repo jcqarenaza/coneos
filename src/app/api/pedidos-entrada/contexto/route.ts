@@ -13,6 +13,15 @@ function proximaApertura(horarios: Franja[]): string | null {
   return (ordenadas.find(h => h.desde > hora) ?? ordenadas[0]).desde
 }
 
+// Franjas del canal para MOSTRAR en la vidriera (solo lectura de la misma config que gobierna la apertura).
+function franjasPublicas(h: unknown): Franja[] {
+  if (!Array.isArray(h)) return []
+  return (h as Franja[])
+    .filter(x => x && typeof x.desde === 'string' && typeof x.hasta === 'string')
+    .map(x => ({ desde: x.desde, hasta: x.hasta }))
+    .sort((a, b) => a.desde.localeCompare(b.desde))
+}
+
 // ============================================================
 // CICLO 2 — /api/pedidos-entrada/contexto
 // AGREGADOR de la APP PÚBLICA DE PEDIDOS (GO CTO 21/09, modelo
@@ -199,8 +208,8 @@ export async function GET(request: Request) {
     // ya opera en producción vía /api/device/verify). El token, si vino, lo
     // transporta la PAGE como passthrough — este endpoint no lo conoce.
     servicios: {
-      delivery: { configurado: deliveryConfigurado, visible: dc?.mostrar_en_app !== false, disponible: deliveryDisponible, motivo: deliveryMotivo, proximo: deliveryProximo, url: `/${empresa.slug}/delivery/${sucursal.slug}` },
-      takeaway: { configurado: taConfigurado, visible: tc?.mostrar_en_app !== false, disponible: taDisponible || taAnticipado, anticipado: taAnticipado, motivo: taMotivo, proximo: taProximo, mensaje: taMensaje, url: `/${empresa.slug}/takeaway/${sucursal.slug}` },
+      delivery: { configurado: deliveryConfigurado, horarios: franjasPublicas(dc?.horarios), visible: dc?.mostrar_en_app !== false, disponible: deliveryDisponible, motivo: deliveryMotivo, proximo: deliveryProximo, url: `/${empresa.slug}/delivery/${sucursal.slug}` },
+      takeaway: { configurado: taConfigurado, horarios: franjasPublicas(tc?.horarios), visible: tc?.mostrar_en_app !== false, disponible: taDisponible || taAnticipado, anticipado: taAnticipado, motivo: taMotivo, proximo: taProximo, mensaje: taMensaje, url: `/${empresa.slug}/takeaway/${sucursal.slug}` },
     },
   })
 }
