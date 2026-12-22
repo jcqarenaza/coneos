@@ -40,6 +40,11 @@ export default function EntradaPedidosPage() {
   const [estado, setEstado] = useState<'cargando' | 'no-disponible' | 'selector' | 'cerrado' | 'redirigiendo'>('cargando')
 
   useEffect(() => {
+    // La pantalla queda abierta horas (celu, PC del local): se vuelve a consultar sola para que
+    // "Abre a las..." no quede viejo. Si un refresco falla, se mantiene lo que ya se ve.
+    let activo = true
+    let cargado = false
+    let pedido = 0
     async function init() {
       // Slugs del pathname: /{empresa}/pedidos/{sucursal} (mismo criterio que
       // delivery/TA: los params de client pages son Promise en Next 16)
@@ -48,9 +53,15 @@ export default function EntradaPedidosPage() {
       const sucursalSlug = partes[2]
       if (!empresaSlug || !sucursalSlug) { setEstado('no-disponible'); return }
 
-      const res = await fetch(`/api/pedidos-entrada/contexto?empresa=${empresaSlug}&sucursal=${sucursalSlug}`)
-      if (!res.ok) { setEstado('no-disponible'); return } // gate OFF o slugs inválidos: acá muere
-      const data: Contexto = await res.json()
+      const turno = ++pedido
+      let data: Contexto
+      try {
+        const res = await fetch(`/api/pedidos-entrada/contexto?empresa=${empresaSlug}&sucursal=${sucursalSlug}`, { cache: 'no-store' })
+        if (!res.ok) { if (activo && !cargado) setEstado('no-disponible'); return } // gate OFF o slugs inválidos: acá muere
+        data = await res.json()
+      } catch { return } // sin conexión: reintenta en la próxima vuelta
+      if (!activo || turno !== pedido) return // llegó tarde: ya hay una consulta más nueva
+      cargado = true
       setCtx(data)
 
       // Token passthrough puro (condición CTO): si el puente nos mandó el
@@ -81,6 +92,14 @@ export default function EntradaPedidosPage() {
       setEstado(disponibles.length >= 1 ? 'selector' : 'cerrado')
     }
     init()
+    const cadaMinuto = setInterval(() => { if (document.visibilityState === 'visible') init() }, 60_000)
+    const alVolver = () => { if (document.visibilityState === 'visible') init() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => {
+      activo = false
+      clearInterval(cadaMinuto)
+      document.removeEventListener('visibilitychange', alVolver)
+    }
   }, [])
 
   if (estado === 'cargando' || estado === 'redirigiendo') return (
