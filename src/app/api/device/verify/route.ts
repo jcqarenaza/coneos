@@ -12,9 +12,13 @@ export async function POST(request: Request) {
       .from('dispositivos')
       .select('id, nombre, tipo, activo, empresa_id, sucursal_id, sucursales(nombre, slug), empresas(nombre, slug)')
       .eq('device_token', device_token)
-      .single()
+      .maybeSingle()
 
-    if (error || !dispositivo) {
+    // Falla de la consulta ≠ dispositivo inexistente
+    if (error) {
+      return NextResponse.json({ error: 'No pudimos conectar. Recargá la página.' }, { status: 503 })
+    }
+    if (!dispositivo) {
       return NextResponse.json({ error: 'Dispositivo no encontrado' }, { status: 404 })
     }
     if (!dispositivo.activo) {

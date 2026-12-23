@@ -195,22 +195,24 @@ export default function DeliveryPage({ params }: { params: { empresa: string; su
       // Con token: flujo normal. Sin token (PWA Android/iOS con start_url sin query):
       // fallback por slugs leídos del pathname — /{empresa}/delivery/{sucursal}
       // (No usar params.empresa: en Next 16 los params de client pages son Promise)
-      let body: Record<string, string>
-      if (token) {
-        body = { device_token: token }
-      } else {
-        const partes = window.location.pathname.split('/').filter(Boolean)
-        const empresaSlug = partes[0]
-        const sucursalSlug = partes[2]
-        if (!empresaSlug || !sucursalSlug) { setError('Dispositivo no configurado'); setLoading(false); return }
-        body = { empresa_slug: empresaSlug, sucursal_slug: sucursalSlug, tipo: 'DELIVERY' }
-      }
+      const partes = window.location.pathname.split('/').filter(Boolean)
+      const empresaSlug = partes[0]
+      const sucursalSlug = partes[2]
+      const porSlugs: Record<string, string> | null = empresaSlug && sucursalSlug
+        ? { empresa_slug: empresaSlug, sucursal_slug: sucursalSlug, tipo: 'DELIVERY' }
+        : null
+      const primero: Record<string, string> | null = token ? { device_token: token } : porSlugs
+      if (!primero) { setError('Dispositivo no configurado'); setLoading(false); return }
 
-      const res = await fetch('/api/device/verify', {
+      const verificar = (body: Record<string, string>) => fetch('/api/device/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
+      let res = await verificar(primero)
+      // Link guardado con un código que ya no existe: se entra por la sucursal, que es el acceso público.
+      // Solo ante 404 (no existe): un dispositivo inactivo (403) sigue bloqueado.
+      if (res.status === 404 && token && porSlugs) res = await verificar(porSlugs)
       const data = await res.json()
       if (!res.ok || !data.dispositivo) { setError(data.error ?? 'Dispositivo no encontrado'); setLoading(false); return }
 
