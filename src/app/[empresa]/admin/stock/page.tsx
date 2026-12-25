@@ -221,6 +221,14 @@ export default function StockPage() {
     } catch (e) { await cargarSab(); setSabMsg({ ok: false, t: `${(e as Error).message}${hechos ? ` (se guardaron ${hechos} antes del error)` : ''}` }) }
     finally { setSabTrab(false) }
   }
+  async function quitarControl(id: string, nombreSabor: string) {
+    if (!window.confirm(`¿Dejar de controlar el stock de ${nombreSabor}? Se va a poder vender sin límite hasta que vuelvas a cargarle stock.`)) return
+    setSabTrab(true); setSabMsg(null)
+    try {
+      await api({ accion: 'quitar_control_sabor', sucursal_id: sucId, opcion_id: id })
+      await cargarSab(); setSabMsg({ ok: true, t: `${nombreSabor}: ya no se controla el stock.` })
+    } catch (e) { setSabMsg({ ok: false, t: (e as Error).message }) } finally { setSabTrab(false) }
+  }
   async function guardarKgPres(p: PresKg) {
     const v = (kgPresIn[p.id] ?? '').trim()
     if (v !== '' && (!kgOk(v) || kgNum(v) <= 0)) { setSabMsg({ ok: false, t: 'Los kilos de la presentación son un número mayor a 0.' }); return }
@@ -525,7 +533,8 @@ export default function StockPage() {
                       <Fragment key={x.id}>
                         {(idx === 0 || sab.sabores[idx - 1].grupo !== x.grupo) && <tr className="bg-neutral-50 border-t border-neutral-200"><td colSpan={3} className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">{x.grupo}</td></tr>}
                         <tr className="border-t border-neutral-100"><td className="px-4 py-2 font-medium">{x.nombre}</td>
-                          <td className={`px-4 py-2 text-right tabular-nums ${x.kg === null ? 'text-neutral-400' : x.kg === 0 ? 'text-red-600 font-medium' : ''}`}>{x.kg === null ? 'Sin cargar' : x.kg === 0 ? (x.unidad === 'u' ? 'Agotado' : 'Sin kilos') : `${fmtKg(x.kg)} ${x.unidad === 'u' ? 'u.' : 'kg'}`}</td>
+                          <td className={`px-4 py-2 text-right tabular-nums ${x.kg === null ? 'text-neutral-400' : x.kg === 0 ? 'text-red-600 font-medium' : ''}`}>{x.kg === null ? 'Sin cargar' : x.kg === 0 ? (x.unidad === 'u' ? 'Agotado' : 'Sin kilos') : `${fmtKg(x.kg)} ${x.unidad === 'u' ? 'u.' : 'kg'}`}
+                            {x.kg !== null && <button onClick={() => quitarControl(x.id, x.nombre)} disabled={sabTrab} className="block ml-auto mt-1 text-xs font-normal underline text-neutral-500 disabled:opacity-40">Dejar de controlar</button>}</td>
                           <td className="px-4 py-2 text-right"><input inputMode="decimal" value={sabIn[x.id] ?? ''} onChange={e => setSabIn(k => ({ ...k, [x.id]: e.target.value }))} aria-label={`Kilos contados de ${x.nombre}`} className={`${inputCls} w-28 text-right ${sabIn[x.id] && !kgOk(sabIn[x.id]) ? 'border-red-400' : ''}`} /></td></tr>
                       </Fragment>))}</tbody></table>
               </div>

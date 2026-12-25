@@ -291,6 +291,23 @@ export async function POST(request: Request) {
     if (!upd) return err('Presentación no encontrada.', 404)
     return NextResponse.json({ ok: true })
   }
+  // quitar_control_sabor: borra la fila de stock del sabor en ESTA sucursal (sin fila = no se controla). El historial queda.
+  if (accion === 'quitar_control_sabor') {
+    const opId = body.opcion_id
+    if (typeof opId !== 'string' || !UUID_RE.test(opId)) return err('Sabor inválido.')
+    const { data: borradas, error } = await supabase.from('stock_sabor').delete()
+      .eq('empresa_id', empresaId).eq('sucursal_id', sucursalId).eq('opcion_id', opId).select('kg')
+    if (error) { console.error('[stock] quitar_control_sabor', error.message); return err('No se pudo guardar. Reintentá.', 500) }
+    const fila = (borradas ?? [])[0] as { kg: number | string } | undefined
+    if (fila) {
+      const { error: eMov } = await supabase.from('stock_sabor_movimientos').insert({
+        empresa_id: empresaId, sucursal_id: sucursalId, opcion_id: opId, delta_kg: -Number(fila.kg), motivo: 'ajuste',
+        detalle: 'Se dejó de controlar el stock', usuario_id: userId, usuario_nombre: nombre,
+      } as never)
+      if (eMov) console.error('[stock] quitar_control_sabor movimiento', eMov.message)
+    }
+    return NextResponse.json({ ok: true })
+  }
   if (accion === 'ajustar_sabor') {
     const opId = body.opcion_id, operacionId = body.operacion_id
     if (typeof opId !== 'string' || !UUID_RE.test(opId)) return err('Sabor inválido.')
