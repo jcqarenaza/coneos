@@ -10,7 +10,21 @@ import { promoPedible, type VigenciaPromo } from '@/lib/promos/vigencia'
 import { aplicarSaborFijo } from '@/lib/pedidos/sabor-fijo'
 import type { Db } from '@/lib/pedidos/revision'
 
+// Todo pedido rechazado queda en los logs con su motivo (sin datos del cliente), para poder responder "no me deja pedir".
 export async function POST(request: Request) {
+  const copia = request.clone()
+  const res = await crearPedido(request)
+  if (res.status >= 400) {
+    try {
+      const b = await copia.json().catch(() => ({})) as Record<string, unknown>
+      const r = await res.clone().json().catch(() => ({})) as { error?: unknown; codigo?: unknown }
+      console.warn('[pedidos] RECHAZADO:', JSON.stringify({ status: res.status, motivo: r.error, codigo: r.codigo, origen: b.origen, tipo: b.tipo_pedido, empresa_id: b.empresa_id, sucursal_id: b.sucursal_id }))
+    } catch { /* el registro nunca puede afectar al pedido */ }
+  }
+  return res
+}
+
+async function crearPedido(request: Request) {
   const body = await request.json()
   const {
     empresa_id, sucursal_id, dispositivo_id, items,
