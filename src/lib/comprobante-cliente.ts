@@ -7,7 +7,10 @@ import { detectarTipoComprobante, MAX_BYTES_COMPROBANTE } from './storage'
 /** Para el atributo `accept` del selector de archivos. Sin application/pdf ni image/* genérico. */
 export const ACCEPT_COMPROBANTE = 'image/jpeg,image/png,image/webp'
 
-export const MENSAJE_SOLO_IMAGEN = 'Subí una imagen del comprobante (JPG, PNG o WebP). Los PDF no se aceptan.'
+/** El selector además deja elegir PDF: se convierte a imagen en el celular antes de validar y subir (ver pdf-a-imagen.ts). */
+export const ACCEPT_SELECTOR_COMPROBANTE = `${ACCEPT_COMPROBANTE},application/pdf`
+
+export const MENSAJE_SOLO_IMAGEN = 'Subí el comprobante como imagen (JPG, PNG o WebP) o PDF.'
 export const MENSAJE_ARCHIVO_VACIO = 'El archivo está vacío.'
 export const MENSAJE_ARCHIVO_GRANDE = 'El archivo supera los 10 MB.'
 

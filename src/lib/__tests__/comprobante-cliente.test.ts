@@ -45,7 +45,7 @@ test('el selector de archivos solo ofrece JPG, PNG y WebP (sin PDF ni image/* ge
 const leer = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf8')
 test('delivery/takeaway: usa ACCEPT_COMPROBANTE y validarCapturaCliente; sin image/* ni PDF', () => {
   const src = leer('src/components/delivery/KioskConfirmacionDelivery.tsx')
-  assert.match(src, /accept=\{ACCEPT_COMPROBANTE\}/)
+  assert.match(src, /accept=\{ACCEPT_SELECTOR_COMPROBANTE\}/)
   assert.match(src, /validarCapturaCliente\(/)
   assert.doesNotMatch(src, /accept="image\/\*"/)
   assert.doesNotMatch(src, /application\/pdf/i)
@@ -55,7 +55,7 @@ test('Vista Caja: sin visor PDF, sin PDF.js, sin enlaces externos de comprobante
   assert.doesNotMatch(caja, /VisorComprobante|pdfjs|comprobante-visor|TipoVisorCaptura|Abrir comprobante/i)
   assert.match(caja, /<img src=\{url\}/)
   const pkg = leer('package.json')
-  assert.doesNotMatch(pkg, /pdfjs|pdf-lib|react-pdf/i)
+  assert.doesNotMatch(pkg, /pdf-lib|react-pdf/i)   // pdfjs-dist solo se usa en el celular del cliente para pasar PDF → imagen (25/12, JC)
   const ruta = leer('src/app/api/operacion/consulta/route.ts')
   assert.doesNotMatch(ruta, /firmarCapturaConTipo|tipoVisor/)
 })

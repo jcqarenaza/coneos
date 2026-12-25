@@ -7,7 +7,8 @@ import { Loader2, CheckCircle, Copy, Check, Truck, Upload, X, ArrowLeft } from '
 import { armarFilas } from '@/lib/agruparCarrito'
 import AdvertenciaPedidoRepetido from '@/components/pedidos/AdvertenciaPedidoRepetido'
 import { operacionPara, firmaDelivery, type OperacionActual } from '@/lib/pedidos/operacion-cliente'
-import { ACCEPT_COMPROBANTE, validarCapturaCliente } from '@/lib/comprobante-cliente'
+import { ACCEPT_SELECTOR_COMPROBANTE, validarCapturaCliente } from '@/lib/comprobante-cliente'
+import { esPdf, pdfAImagen, MENSAJE_PDF_ILEGIBLE } from '@/lib/pdf-a-imagen'
 import type { EmpresaConfig, DispositivoKiosk, ItemCarrito } from '@/app/[empresa]/delivery/[sucursal]/page'
 
 interface Props {
@@ -190,6 +191,8 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
   const [errorCaptura, setErrorCaptura] = useState<string | null>(null)   // archivo rechazado en el navegador (p. ej. un PDF)
   const [subiendoCaptura, setSubiendoCaptura] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [leyendoPdf, setLeyendoPdf] = useState(false)
+  const eleccionRef = useRef(0)   // si el cliente elige otro archivo mientras se convierte un PDF, gana el último
   // Retorno MP: nombre/dirección/tel y hora vienen del pedido guardado (el celu los perdió en la app de MP)
   useEffect(() => {
     if (!pedidoCreado) return
@@ -213,9 +216,24 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
       .then(r => r.json()).then(data => { setPagosSucursal(data) })
   }, [dispositivo, pagosIniciales])
 
-  async function handleCaptura(file: File) {
-    // Solo imágenes (JPG, PNG, WebP): un PDF u otro archivo se rechaza acá con un mensaje, y el servidor lo vuelve a validar.
+  async function handleCaptura(elegido: File) {
+    const turno = ++eleccionRef.current
+    let file = elegido
+    setLeyendoPdf(false)
+    // Un PDF se convierte a imagen en el celular; lo que se sube es siempre una imagen y el servidor la vuelve a validar.
+    if (await esPdf(elegido)) {
+      setCaptura(null); setCapturaPreview(null); setErrorCaptura(null); setLeyendoPdf(true)
+      try { file = await pdfAImagen(elegido) }
+      catch (e) {
+        console.error('[comprobante] pdf', e)
+        if (turno === eleccionRef.current) { setLeyendoPdf(false); setErrorCaptura(MENSAJE_PDF_ILEGIBLE) }
+        return
+      }
+      if (turno !== eleccionRef.current) return
+      setLeyendoPdf(false)
+    }
     const v = await validarCapturaCliente(file)
+    if (turno !== eleccionRef.current) return
     if (v.ok === false) { setCaptura(null); setCapturaPreview(null); setErrorCaptura(v.mensaje); return }
     setErrorCaptura(null)
     setCaptura(file)
@@ -643,13 +661,13 @@ export default function KioskConfirmacionDelivery({ config, dispositivo, carrito
               </button>
             </div>
           ) : (
-            <button onClick={() => fileInputRef.current?.click()}
+            <button onClick={() => fileInputRef.current?.click()} disabled={leyendoPdf}
               className="w-full h-28 rounded-xl border-2 border-dashed border-neutral-200 bg-neutral-50 active:bg-neutral-100 transition-colors flex flex-col items-center justify-center gap-2 text-neutral-400">
-              <Upload className="h-6 w-6" />
-              <span className="text-sm font-medium">Subir captura de pantalla</span>
+              {leyendoPdf ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6" />}
+              <span className="text-sm font-medium">{leyendoPdf ? 'Leyendo el PDF...' : 'Subir captura o PDF'}</span>
             </button>
           )}
-          <input ref={fileInputRef} type="file" accept={ACCEPT_COMPROBANTE} className="hidden"
+          <input ref={fileInputRef} type="file" accept={ACCEPT_SELECTOR_COMPROBANTE} className="hidden"
             onChange={e => { const f = e.target.files?.[0]; if (f) void handleCaptura(f); e.target.value = '' }} />
           {errorCaptura && <p className="text-xs font-semibold text-red-600 mt-2" role="alert">{errorCaptura}</p>}
         </div>
