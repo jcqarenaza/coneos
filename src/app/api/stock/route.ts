@@ -454,6 +454,30 @@ export async function POST(request: Request) {
     return NextResponse.json(data)
   }
 
+  // ── Movimientos de sabores (kilos): viven en su propia tabla, solo lectura ──
+  if (accion === 'movimientos_sabor') {
+    const limite = Math.min(Math.max(Number(body.limite) || 50, 1), 200)
+    const pagina = Math.max(Number(body.pagina) || 0, 0)
+    let q = supabase.from('stock_sabor_movimientos').select('id, opcion_id, delta_kg, motivo, detalle, usuario_nombre, created_at')
+      .eq('empresa_id', empresaId).eq('sucursal_id', sucursalId).order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(pagina * limite, pagina * limite + limite)
+    if (typeof body.opcion_id === 'string' && UUID_RE.test(body.opcion_id)) q = q.eq('opcion_id', body.opcion_id)
+    const [{ data: movs, error }, { data: conStock, error: eStock }] = await Promise.all([
+      q, supabase.from('stock_sabor').select('opcion_id').eq('empresa_id', empresaId).eq('sucursal_id', sucursalId),
+    ])
+    if (error || eStock) { console.error('[stock] movimientos_sabor', (error ?? eStock)?.message); return err('No se pudieron leer los movimientos.', 500) }
+    const filas = (movs ?? []) as unknown as { id: string; opcion_id: string; delta_kg: number | string; motivo: string; detalle: string | null; usuario_nombre: string | null; created_at: string }[]
+    const pagina_ = filas.slice(0, limite)
+    const ids = [...new Set([...pagina_.map(m => m.opcion_id), ...((conStock ?? []) as unknown as { opcion_id: string }[]).map(x => x.opcion_id)])]
+    const { data: ops } = ids.length ? await supabase.from('opciones').select('id, nombre').in('id', ids) : { data: [] }
+    const nombres = new Map(((ops ?? []) as { id: string; nombre: string }[]).map(o => [o.id, o.nombre]))
+    return NextResponse.json({
+      items: pagina_.map(m => ({ id: m.id, fecha: m.created_at, tipo: m.motivo, kg: Number(m.delta_kg), sabor: nombres.get(m.opcion_id) ?? '—', responsable: m.usuario_nombre, detalle: m.detalle })),
+      sabores: [...nombres].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      hay_mas: filas.length > limite, pagina,
+    })
+  }
+
   // ── Movimientos con trazabilidad ──
   if (accion === 'movimientos') {
     const limite = Math.min(Math.max(Number(body.limite) || 50, 1), 200)

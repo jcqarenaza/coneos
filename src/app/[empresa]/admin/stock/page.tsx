@@ -9,7 +9,7 @@
 // NO toca Arqueos (siguen en Ventas) ni la vidriera (AGOTADO sigue visible).
 // ═══════════════════════════════════════════════════════════════
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useRef, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useEmpresa } from '@/lib/useEmpresa'
@@ -43,6 +43,51 @@ const MOTIVOS_CONF: Record<string, string> = {
 }
 const fmt = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 const sg = (n: number) => (n > 0 ? `+${n}` : String(n))
+
+interface MovSabor { id: string; fecha: string; tipo: string; kg: number; sabor: string; responsable: string | null; detalle: string | null }
+const kgTxt = (n: number) => `${n > 0 ? '+' : ''}${n.toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg`
+
+function MovimientosSabor({ sucId, api }: { sucId: string; api: (body: Record<string, unknown>) => Promise<unknown> }) {
+  const [items, setItems] = useState<MovSabor[]>([])
+  const [sabores, setSabores] = useState<{ id: string; nombre: string }[]>([])
+  const [filtro, setFiltro] = useState('')
+  const [pagina, setPagina] = useState(0)
+  const [hayMas, setHayMas] = useState(false)
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
+  const pedido = useRef(0)
+  const cargar = useCallback(async (pag: number) => {
+    if (!sucId) return
+    const turno = ++pedido.current
+    setCargando(true); setError('')
+    try {
+      const j = await api({ accion: 'movimientos_sabor', sucursal_id: sucId, pagina: pag, limite: 50, opcion_id: filtro || undefined }) as { items: MovSabor[]; sabores: { id: string; nombre: string }[]; hay_mas: boolean }
+      if (turno !== pedido.current) return
+      setItems(prev => pag === 0 ? j.items : [...prev, ...j.items]); setSabores(j.sabores); setHayMas(j.hay_mas); setPagina(pag)
+    } catch (e) { if (turno === pedido.current) { setError((e as Error).message); if (pag === 0) setItems([]) } }
+    finally { if (turno === pedido.current) setCargando(false) }
+  }, [sucId, filtro, api])
+  useEffect(() => { void Promise.resolve().then(() => cargar(0)) }, [cargar])
+  return (
+    <div>
+      <div className="mb-4"><select value={filtro} onChange={e => setFiltro(e.target.value)} className="border border-neutral-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">Todos los sabores</option>{sabores.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></div>
+      {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+      <div className="bg-white border border-neutral-200 rounded-xl overflow-x-auto">
+        <table className="w-full text-sm"><thead className="bg-neutral-50 text-neutral-500 text-left"><tr><th className="px-4 py-2">Fecha</th><th className="px-4 py-2">Tipo</th><th className="px-4 py-2">Sabor</th><th className="px-4 py-2 text-right">Cantidad</th><th className="px-4 py-2">Responsable</th><th className="px-4 py-2">Detalle</th></tr></thead>
+          <tbody>{items.map(m => (
+            <tr key={m.id} className="border-t border-neutral-100"><td className="px-4 py-2 whitespace-nowrap text-neutral-500">{fmt(m.fecha)}</td>
+              <td className="px-4 py-2">{TIPO_MOV[m.tipo] ?? m.tipo}</td>
+              <td className="px-4 py-2">{m.sabor}</td>
+              <td className={`px-4 py-2 text-right tabular-nums font-medium ${m.kg < 0 ? 'text-red-600' : 'text-green-700'}`}>{kgTxt(m.kg)}</td>
+              <td className="px-4 py-2">{m.responsable ?? '—'}</td>
+              <td className="px-4 py-2 text-neutral-500 max-w-xs truncate" title={m.detalle ?? ''}>{m.detalle ?? ''}</td></tr>))}
+            {!cargando && !error && items.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-neutral-400">Sin movimientos.</td></tr>}</tbody></table>
+      </div>
+      {cargando && <div className="flex justify-center py-4"><Loader2 className="animate-spin" /></div>}
+      {hayMas && !cargando && <button onClick={() => cargar(pagina + 1)} className="mt-3 px-4 py-2 rounded-lg border border-neutral-300 text-sm">Ver más</button>}
+    </div>
+  )
+}
 
 export default function StockPage() {
   const { ctx, loading: ctxLoading } = useEmpresa()
@@ -300,6 +345,7 @@ export default function StockPage() {
   const [hayMas, setHayMas] = useState(false)
   const [movTipo, setMovTipo] = useState('')
   const [movCargando, setMovCargando] = useState(false)
+  const [movVista, setMovVista] = useState<'productos' | 'sabores'>('productos')
   const cargarMovs = useCallback(async (pagina: number) => {
     if (!sucId) return
     setMovCargando(true); setError('')
@@ -556,6 +602,12 @@ export default function StockPage() {
 
       {tab === 'movimientos' && (
         <div>
+          <div className="flex gap-2 mb-3">
+            {([['productos', 'Productos'], ['sabores', 'Sabores (kg)']] as const).map(([id, label]) => (
+              <button key={id} onClick={() => setMovVista(id)} className={`px-3 py-1.5 rounded-lg border text-sm ${movVista === id ? 'bg-neutral-900 border-neutral-900 text-white' : 'bg-white border-neutral-300 text-neutral-600'}`}>{label}</button>
+            ))}
+          </div>
+          {movVista === 'sabores' ? <MovimientosSabor key={sucId} sucId={sucId} api={api} /> : (<>
           <div className="mb-4"><select value={movTipo} onChange={e => setMovTipo(e.target.value)} className={inputCls}><option value="">Todos los movimientos</option>{Object.entries(TIPO_MOV).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div className="bg-white border border-neutral-200 rounded-xl overflow-x-auto">
             <table className="w-full text-sm"><thead className="bg-neutral-50 text-neutral-500 text-left"><tr><th className="px-4 py-2">Fecha</th><th className="px-4 py-2">Tipo</th><th className="px-4 py-2">Producto</th><th className="px-4 py-2 text-right">Cantidad</th><th className="px-4 py-2">Responsable</th><th className="px-4 py-2">Detalle</th></tr></thead>
@@ -570,6 +622,7 @@ export default function StockPage() {
           </div>
           {movCargando && <div className="flex justify-center py-4"><Loader2 className="animate-spin" /></div>}
           {hayMas && !movCargando && <button onClick={() => cargarMovs(movPag + 1)} className="mt-3 px-4 py-2 rounded-lg border border-neutral-300 text-sm">Ver más</button>}
+          </>)}
         </div>
       )}
     </div>
