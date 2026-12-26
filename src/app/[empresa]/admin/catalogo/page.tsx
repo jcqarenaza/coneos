@@ -155,6 +155,8 @@ export default function CatalogoPage() {
   const [savingDispo, setSavingDispo] = useState<string | null>(null)
   // STOCK V1: cantidades por producto de la sucursal seleccionada
   const [stockSuc, setStockSuc] = useState<Record<string, { cantidad: number; stock_minimo: number }>>({})
+  // Stock por presentación (modelo 'rama'): no está en producto_stock, lo entrega /api/stock
+  const [stockRama, setStockRama] = useState<{ producto: Record<string, number>; presentacion: Record<string, number> }>({ producto: {}, presentacion: {} })
   const [busquedaDispo, setBusquedaDispo] = useState('')
   const [saboresCatExpandidas, setSaboresCatExpandidas] = useState<Set<string>>(new Set())
   const [busquedaSabor, setBusquedaSabor] = useState('')
@@ -240,6 +242,16 @@ export default function CatalogoPage() {
     const sm: Record<string, { cantidad: number; stock_minimo: number }> = {}
     ;(stk ?? []).forEach((r: { producto_id: string; cantidad: number; stock_minimo: number }) => { sm[r.producto_id] = { cantidad: r.cantidad, stock_minimo: r.stock_minimo } })
     setStockSuc(sm)
+    const rama = { producto: {} as Record<string, number>, presentacion: {} as Record<string, number> }
+    const { data: { session } } = await supabase.auth.getSession()
+    const inventario = session ? await fetch('/api/stock', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'inventario', sucursal_id: sid }) })
+      .then(r => r.ok ? r.json() : null).catch(() => null) : null
+    for (const it of (inventario?.items ?? []) as { producto_id: string; modelo?: string; presentaciones: { id: string; saldo?: number | null }[] }[]) {
+      if (it.modelo !== 'rama') continue
+      rama.producto[it.producto_id] = 0
+      for (const x of it.presentaciones) if (x.saldo !== null && x.saldo !== undefined) { rama.presentacion[x.id] = x.saldo; rama.producto[it.producto_id] += x.saldo }
+    }
+    setStockRama(rama)
     const map: Record<string, boolean> = {}
     ;(config ?? []).forEach((r: {entidad_id: string; disponible: boolean}) => { map[r.entidad_id] = r.disponible })
     ;(inv ?? []).forEach((r: {opcion_id: string; disponible: boolean}) => { map[r.opcion_id] = r.disponible })
@@ -780,7 +792,8 @@ export default function CatalogoPage() {
                                 if (prod.controla_stock !== true) return (
                                   <Link href={href} title="Sin control de stock. Se habilita en Stock."
                                     className="px-2.5 py-1 rounded-lg text-xs font-semibold text-neutral-300 hover:text-neutral-500 hover:bg-neutral-100 transition-colors">📦 Sin control</Link>)
-                                const st = stockSuc[prod.id]
+                                const porPres = stockRama.producto[prod.id]   // definido solo si el producto es por presentación
+                                const st = porPres !== undefined ? { cantidad: porPres, stock_minimo: 0 } : stockSuc[prod.id]
                                 const cant = st?.cantidad ?? 0
                                 const alerta = !st || cant <= (st?.stock_minimo ?? 0)
                                 return (
@@ -803,6 +816,9 @@ export default function CatalogoPage() {
                             <div key={pres.id} className="flex items-center justify-between pl-16 pr-5 py-2.5 border-t border-neutral-50">
                               <div className="flex items-center gap-2">
                                 <span className="text-neutral-600 text-sm">{pres.nombre}</span>
+                                {stockRama.presentacion[pres.id] !== undefined && (
+                                  <span title="Stock de esta presentación en la sucursal elegida" className={`px-2 py-0.5 rounded-lg text-xs font-bold ${stockRama.presentacion[pres.id] <= 0 ? 'bg-red-50 text-red-600' : 'bg-neutral-100 text-neutral-600'}`}>📦 {stockRama.presentacion[pres.id]}</span>
+                                )}
                                 {editPrecio?.id === pres.id ? (
                                   <input autoFocus type="number" value={editPrecio.valor}
                                     onChange={e => setEditPrecio({ id: pres.id, valor: e.target.value })}
