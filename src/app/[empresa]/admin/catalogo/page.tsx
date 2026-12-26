@@ -760,7 +760,7 @@ export default function CatalogoPage() {
                             <div className="flex items-center gap-3 cursor-pointer select-none flex-1" onClick={() => toggleExpandir(prod.id)}>
                               <span className="text-neutral-400 text-xs w-3">{(expandidos.has(prod.id) || busqueda.trim().length > 0) ? '▼' : '▶'}</span>
                               <div className="w-7 h-7 rounded-lg bg-neutral-100 flex items-center justify-center overflow-hidden flex-shrink-0">
-                                {prod.imagen_url ? <img src={prod.imagen_url} alt={prod.nombre} className="object-cover w-full h-full" /> : <ImageIcon className="h-3.5 w-3.5 text-neutral-300" />}
+                                {(() => { const foto = prod.imagen_url || prodPres.find(x => x.imagen_url)?.imagen_url; return foto ? <img src={foto} alt={prod.nombre} className="object-cover w-full h-full" /> : <ImageIcon className="h-3.5 w-3.5 text-neutral-300" /> })()}
                               </div>
                               <div>
                                 <p className="text-sm font-bold text-neutral-800">{prod.nombre}</p>
@@ -815,6 +815,9 @@ export default function CatalogoPage() {
                           {(expandidos.has(prod.id) || busqueda.trim().length > 0) && prodPres.map(pres => (
                             <div key={pres.id} className="flex items-center justify-between pl-16 pr-5 py-2.5 border-t border-neutral-50">
                               <div className="flex items-center gap-2">
+                                <div className="w-7 h-7 rounded-lg bg-neutral-100 flex items-center justify-center overflow-hidden flex-shrink-0">
+                                  {pres.imagen_url ? <img src={pres.imagen_url} alt={pres.nombre} className="object-cover w-full h-full" /> : <ImageIcon className="h-3.5 w-3.5 text-neutral-300" />}
+                                </div>
                                 <span className="text-neutral-600 text-sm">{pres.nombre}</span>
                                 {stockRama.presentacion[pres.id] !== undefined && (
                                   <span title="Stock de esta presentación en la sucursal elegida" className={`px-2 py-0.5 rounded-lg text-xs font-bold ${stockRama.presentacion[pres.id] <= 0 ? 'bg-red-50 text-red-600' : 'bg-neutral-100 text-neutral-600'}`}>📦 {stockRama.presentacion[pres.id]}</span>
