@@ -24,7 +24,7 @@ interface InvItem { producto_id: string; nombre: string; codigo: string | null; 
 interface Cat { id: string; nombre: string }
 interface PrevItem { producto_id: string; nombre: string; base: number; contado: number; actual: number; fila_nueva: boolean; diff_pedida: number; diff_aplicada: number; final: number; recortado: boolean; importante: boolean }
 interface Prev { lote_id: string; items: PrevItem[]; huella: string; resumen: { items_n: number; total_abs: number; recortes_n: number; importantes_n: number; requiere_confirmacion: boolean; motivos_confirmacion: string[] } }
-interface Mov { id: string; fecha: string; tipo: string; delta: number; detalle: string | null; producto: string | null; es_articulo: boolean; responsable: string; lote_id: string | null; motivo_tipo: string | null; descripcion: string | null }
+interface Mov { id: string; fecha: string; tipo: string; delta: number; detalle: string | null; producto: string | null; presentacion: string | null; es_articulo: boolean; responsable: string; lote_id: string | null; motivo_tipo: string | null; descripcion: string | null }
 interface ConteoItem { producto_id: string; nombre: string; base: number; sin_alta: boolean }
 interface Conteo { lote_id: string; iniciado_at: string; items: ConteoItem[] }   // snapshot guardado por el SERVIDOR al iniciar
 
@@ -623,7 +623,7 @@ export default function StockPage() {
               <tbody>{movs.map(m => (
                 <tr key={m.id} className="border-t border-neutral-100"><td className="px-4 py-2 whitespace-nowrap text-neutral-500">{fmt(m.fecha)}</td>
                   <td className="px-4 py-2">{TIPO_MOV[m.tipo] ?? m.tipo}{m.motivo_tipo && <span className="text-neutral-500"> · {MOTIVO_LABEL[m.motivo_tipo as keyof typeof MOTIVO_LABEL] ?? m.motivo_tipo}</span>}</td>
-                  <td className="px-4 py-2">{m.producto ?? '—'}{m.es_articulo && <span className="ml-1 text-xs text-neutral-400">(artículo)</span>}</td>
+                  <td className="px-4 py-2">{m.producto ?? '—'}{m.presentacion && <span className="block text-xs text-neutral-500">{m.presentacion}</span>}{m.es_articulo && <span className="ml-1 text-xs text-neutral-400">(artículo)</span>}</td>
                   <td className={`px-4 py-2 text-right tabular-nums font-medium ${m.delta < 0 ? 'text-red-600' : 'text-green-700'}`}>{sg(m.delta)}</td>
                   <td className={`px-4 py-2 ${m.responsable === 'No registrado' ? 'text-neutral-400' : ''}`}>{m.responsable}</td>
                   <td className="px-4 py-2 text-neutral-500 max-w-xs truncate" title={m.descripcion ?? m.detalle ?? ''}>{m.descripcion ?? m.detalle ?? ''}</td></tr>))}

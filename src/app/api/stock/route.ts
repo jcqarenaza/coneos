@@ -499,7 +499,7 @@ export async function POST(request: Request) {
   if (accion === 'movimientos') {
     const limite = Math.min(Math.max(Number(body.limite) || 50, 1), 200)
     const pagina = Math.max(Number(body.pagina) || 0, 0)
-    let q = supabase.from('stock_movimientos').select('id, producto_id, articulo_id, delta, motivo, pedido_id, detalle, created_at, ajuste_id, usuario_id')
+    let q = supabase.from('stock_movimientos').select('id, producto_id, articulo_id, delta, motivo, pedido_id, detalle, created_at, ajuste_id, usuario_id, rama_id')
       .eq('empresa_id', empresaId).eq('sucursal_id', sucursalId).order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(pagina * limite, pagina * limite + limite)
     if (typeof body.producto_id === 'string' && UUID_RE.test(body.producto_id)) q = q.eq('producto_id', body.producto_id)
@@ -532,6 +532,13 @@ export async function POST(request: Request) {
     const mSes = new Map((se.data ?? []).map(x => [x.id, x.operador_id])), mDisp = new Map((di.data ?? []).map(x => [x.id, x]))
     const mOp = new Map((op.data ?? []).map(x => [x.id, x.nombre]))
 
+    // Stock por presentación: el movimiento apunta a la hoja (rama_id), de ahí sale el nombre de la presentación
+    const ramaIds = ids<string>('rama_id')
+    const hojas = ramaIds.length ? (await supabase.from('stock_rama').select('id, presentacion_id').eq('empresa_id', empresaId).in('id', ramaIds)).data ?? [] : []
+    const presIds = [...new Set(hojas.map(h => h.presentacion_id))]
+    const pres = presIds.length ? (await supabase.from('presentaciones').select('id, nombre').in('id', presIds)).data ?? [] : []
+    const mPres = new Map(pres.map(x => [x.id, x.nombre])), mHoja = new Map(hojas.map(h => [h.id, mPres.get(h.presentacion_id) ?? null]))
+
     const NO_REG = 'No registrado'
     const items = pagina_.map(m => {
       let responsable = NO_REG, motivoTipo: string | null = null, descripcion: string | null = null
@@ -547,6 +554,7 @@ export async function POST(request: Request) {
         }
       }
       return { id: m.id, fecha: m.created_at, tipo: m.motivo, delta: Number(m.delta), detalle: m.detalle,
+        presentacion: m.rama_id ? (mHoja.get(m.rama_id) ?? null) : null,
         producto: m.producto_id ? (mProd.get(m.producto_id) ?? null) : m.articulo_id ? (mArt.get(m.articulo_id) ?? null) : null,
         es_articulo: !m.producto_id && !!m.articulo_id, responsable, lote_id: m.ajuste_id ?? null, motivo_tipo: motivoTipo, descripcion }
     })
