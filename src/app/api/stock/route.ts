@@ -207,6 +207,16 @@ export async function POST(request: Request) {
     if (previa === null || previa !== cantidad) {
       const { error: eAj } = await supabase.rpc('ajustar_stock', { p_empresa_id: empresaId, p_sucursal_id: sucursalId, p_producto_id: productoId, p_valor: cantidad, p_modo: 'set', p_motivo: 'ajuste', p_pedido_id: null, p_detalle: 'Alta inicial de stock (habilitar + existencia inicial)' })
       if (eAj) { console.error('[stock] habilitar_con_stock ajustar', eAj.message); return err('No se pudo cargar la existencia. No se habilitó nada. Reintentá.', 500) }
+      // ajustar_stock no recibe usuario: se anota en el movimiento recién creado (solo si cambió la cantidad)
+      if (cantidad !== (previa ?? 0)) {
+        const { data: ult } = await supabase.from('stock_movimientos').select('id').eq('empresa_id', empresaId).eq('sucursal_id', sucursalId).eq('producto_id', productoId)
+          .eq('motivo', 'ajuste').is('usuario_id', null).eq('detalle', 'Alta inicial de stock (habilitar + existencia inicial)').order('created_at', { ascending: false }).limit(1).maybeSingle()
+        const idMov = (ult as { id: string } | null)?.id
+        if (idMov) {
+          const { error: eU } = await supabase.from('stock_movimientos').update({ usuario_id: userId } as never).eq('id', idMov)
+          if (eU) console.error('[stock] habilitar_con_stock usuario', eU.message)
+        }
+      }
     }
     if (!yaControla) {
       const { error: eHab } = await supabase.from('producto_stock').update({ controla: true }).eq('empresa_id', empresaId).eq('sucursal_id', sucursalId).eq('producto_id', productoId)
@@ -539,6 +549,11 @@ export async function POST(request: Request) {
     const pres = presIds.length ? (await supabase.from('presentaciones').select('id, nombre').in('id', presIds)).data ?? [] : []
     const mPres = new Map(pres.map(x => [x.id, x.nombre])), mHoja = new Map(hojas.map(h => [h.id, mPres.get(h.presentacion_id) ?? null]))
 
+    // Aperturas, ajustes por presentación y altas guardan el administrador en usuario_id
+    const adminIds = ids<string>('usuario_id')
+    const admins = adminIds.length ? (await supabase.from('usuarios_admin').select('id, nombre').eq('empresa_id', empresaId).in('id', adminIds)).data ?? [] : []
+    const mAdmin = new Map(admins.map(x => [x.id, x.nombre]))
+
     const NO_REG = 'No registrado'
     const items = pagina_.map(m => {
       let responsable = NO_REG, motivoTipo: string | null = null, descripcion: string | null = null
@@ -551,8 +566,13 @@ export async function POST(request: Request) {
           const opn = p.operator_session_id ? mOp.get(mSes.get(p.operator_session_id) ?? '') : null
           const d = p.dispositivo_id ? mDisp.get(p.dispositivo_id) : null
           responsable = opn ? `Caja: ${opn}` : d ? `${d.tipo === 'KIOSK' ? 'Kiosco' : d.tipo === 'CAJA' ? 'Caja' : 'Dispositivo'}: ${d.nombre}` : (p.origen === 'ONLINE' || p.origen === 'APP') ? 'Cliente (online)' : NO_REG
-        }
+        } else responsable = 'Pedido eliminado'
+      } else if (m.motivo === 'devolucion') {
+        // Quién eliminó el pedido queda al final del detalle: «· por Nombre»; las anteriores solo tienen la caja
+        const quien = / · por (.+)$/.exec(m.detalle ?? '')?.[1], caja = / · caja (.+?)(?: · |$)/.exec(m.detalle ?? '')?.[1]
+        responsable = quien ? `Caja: ${quien}` : caja || NO_REG
       }
+      if (responsable === NO_REG && m.usuario_id) responsable = mAdmin.get(m.usuario_id) || NO_REG
       return { id: m.id, fecha: m.created_at, tipo: m.motivo, delta: Number(m.delta), detalle: m.detalle,
         presentacion: m.rama_id ? (mHoja.get(m.rama_id) ?? null) : null,
         producto: m.producto_id ? (mProd.get(m.producto_id) ?? null) : m.articulo_id ? (mArt.get(m.articulo_id) ?? null) : null,

@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 // Elimina un pedido SOLO si no está cobrado (PAID/DELIVERED) ni facturado.
 // La regla vive acá (server-side): el cliente no puede saltearla.
 export async function POST(request: Request) {
-  const { pedido_id, dispositivo_id } = await request.json().catch(() => ({}))
+  const { pedido_id, dispositivo_id, operador_id } = await request.json().catch(() => ({}))
   if (!pedido_id) return NextResponse.json({ error: 'pedido_id requerido' }, { status: 400 })
 
   const supabase = createAdminClient()
@@ -90,6 +90,23 @@ export async function POST(request: Request) {
     if (errSab && errSab.code !== 'PGRST202' && errSab.code !== '42883') {
       console.error('[pedidos/eliminar] devolver_sabores_pedido', errSab.message)
       return NextResponse.json({ error: 'No se pudo devolver el stock de sabores. El pedido NO se eliminó: reintentá.' }, { status: 500 })
+    }
+  }
+
+  // Trazabilidad: quién eliminó queda en las devoluciones del libro. Solo si ese operador tiene sesión abierta
+  // en esta caja. Es informativo: si algo falla, la eliminación sigue igual.
+  if (operador_id) {
+    const { data: ses } = await supabase.from('operator_sessions').select('id')
+      .eq('dispositivo_id', disp.id).eq('operador_id', operador_id).is('fin', null).limit(1).maybeSingle()
+    const { data: oper } = ses ? await supabase.from('operadores').select('nombre').eq('id', operador_id).maybeSingle() : { data: null }
+    const nombreOp = (oper as { nombre: string } | null)?.nombre
+    if (nombreOp) {
+      const { data: devs } = await supabase.from('stock_movimientos').select('id, detalle').eq('pedido_id', pedido_id).eq('motivo', 'devolucion')
+      for (const d of (devs ?? []) as { id: string; detalle: string | null }[]) {
+        const { error: eQ } = await supabase.from('stock_movimientos')
+          .update({ detalle: `${d.detalle ?? 'Devolucion por eliminacion de pedido'} · por ${nombreOp}` } as never).eq('id', d.id)
+        if (eQ) console.error('[pedidos/eliminar] no se pudo anotar el operador', eQ.message)
+      }
     }
   }
 

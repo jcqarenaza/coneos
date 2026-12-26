@@ -512,7 +512,7 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
     setEliminando(true)
     const res = await fetch('/api/pedidos/eliminar', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pedido_id: p.id, dispositivo_id: dispositivo.id }),
+      body: JSON.stringify({ pedido_id: p.id, dispositivo_id: dispositivo.id, operador_id: sesion?.operador.id }),
     })
     setEliminando(false)
     if (res.ok) {
