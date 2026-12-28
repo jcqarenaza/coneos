@@ -1,5 +1,6 @@
 'use client'
 
+import { extrasAlFinal } from '@/lib/extras-al-final'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Loader2, Trash2, CheckCircle, Plus, Minus, Bike } from 'lucide-react'
@@ -8,7 +9,7 @@ import { armarFilas, sumarAlCarrito } from '@/lib/agruparCarrito'
 interface Dispositivo { id: string; empresa_id: string; sucursal_id: string }
 interface SesionOperador { session_id: string; operador: { id: string } }
 interface Categoria { id: string; nombre: string }
-interface Producto { id: string; nombre: string; imagen_url: string | null; categoria_id: string; visible_delivery?: boolean; agotado?: boolean }
+interface Producto { id: string; nombre: string; imagen_url: string | null; categoria_id: string; visible_delivery?: boolean; agotado?: boolean; ofrecer_al_final?: boolean }
 interface Presentacion { id: string; nombre: string; precio: number; permite_opciones: boolean; opciones_min: number; opciones_max: number; producto_id: string; imagen_url: string | null }
 interface Grupo { id: string; nombre: string }
 interface Opcion { id: string; nombre: string; emoji: string | null; color: string | null; imagen_url: string | null; grupo_id: string; precio_adicional: number; es_novedad?: boolean; agotado?: boolean }
@@ -185,6 +186,14 @@ export default function NuevoPedido({ dispositivo, sesion, onPedidoCreado }: Pro
   // Grupos de accesorios (por nombre, igual que kiosk)
   const grupoIdsAccesorios = new Set(grupos.filter(g => g.nombre.toLowerCase().includes('accesorio')).map(g => g.id))
   const accesorios = opciones.filter(op => grupoIdsAccesorios.has(op.grupo_id) && (op.precio_adicional ?? 0) > 0)
+
+  // Productos «Ofrecer al final»: al tocarlos entran como producto normal (descuentan su stock)
+  const extras = extrasAlFinal({ productos, presentaciones })
+  function agregarExtra(presentacionId: string) {
+    const pres = presentaciones.find(x => x.id === presentacionId)
+    const prod = productos.find(x => x.id === pres?.producto_id)
+    if (pres && prod) agregarItem(pres, prod, [])
+  }
 
   // FIX bug sabores: solo opciones de los grupos vinculados a la presentación
   // (antes se listaban TODAS las opciones y se mezclaban toppings con sabores)
@@ -584,12 +593,12 @@ export default function NuevoPedido({ dispositivo, sesion, onPedidoCreado }: Pro
           )}
 
           {/* Accesorios: siempre a mano abajo del catálogo */}
-          {!presentacionActiva && accesorios.length > 0 && (
+          {!presentacionActiva && (accesorios.length > 0 || extras.length > 0) && (
             <div className="mt-6">
               <p className="text-neutral-500 font-bold text-xs uppercase tracking-wide mb-2">Accesorios</p>
               <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
-                {accesorios.map(acc => (
-                  <button key={acc.id} onClick={() => agregarAccesorio(acc)}
+                {[...accesorios, ...extras].map(acc => (
+                  <button key={acc.id} onClick={() => 'presentacion_id' in acc ? agregarExtra(acc.presentacion_id) : agregarAccesorio(acc)}
                     className="flex items-center gap-2.5 p-2.5 bg-white rounded-xl border border-neutral-100 hover:border-neutral-200 transition-all text-left active:scale-98">
                     {acc.imagen_url
                       ? <img src={acc.imagen_url} alt={acc.nombre} className="w-9 h-9 object-cover rounded-lg" />

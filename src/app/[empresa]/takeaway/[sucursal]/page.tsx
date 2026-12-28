@@ -8,6 +8,7 @@
 // CICLO COSTO TA: costo_servicio del contexto pasa como costoEnvio a los
 // componentes compartidos (espejo exacto de delivery; 0 = inercia total).
 
+import { extrasAlFinal } from '@/lib/extras-al-final'
 import { useEffect, useState, useCallback } from 'react'
 import KioskCatalogo from '@/components/kiosk/KioskCatalogo'
 import KioskCarritoDelivery from '@/components/delivery/KioskCarritoDelivery'
@@ -68,7 +69,7 @@ export default function TakeawayPage() {
         const cat = await catRes.json()
         const grupos = (cat.grupos ?? []) as { id: string; nombre: string }[]
         const grupoIds = new Set(grupos.filter(g => g.nombre.toLowerCase().includes('accesorio')).map(g => g.id))
-        setAccesorios(((cat.opciones ?? []) as Accesorio[]).filter(op => grupoIds.has(op.grupo_id) && (op.precio_adicional ?? 0) > 0))
+        setAccesorios([...((cat.opciones ?? []) as Accesorio[]).filter(op => grupoIds.has(op.grupo_id) && (op.precio_adicional ?? 0) > 0), ...extrasAlFinal(cat)])
       }
       setLoading(false)
     }
@@ -114,9 +115,9 @@ export default function TakeawayPage() {
         ...prev,
         ...extras.map(({ accesorio, cantidad }) => ({
           id: generarId(),
-          presentacion_id: '',
-          nombre_producto: 'Accesorios',
-          nombre_presentacion: accesorio.nombre.replace(/^Toppings?\s+/i, ''),
+          presentacion_id: accesorio.presentacion_id ?? '',
+          nombre_producto: accesorio.nombre_producto ?? 'Accesorios',
+          nombre_presentacion: accesorio.nombre_presentacion ?? accesorio.nombre.replace(/^Toppings?\s+/i, ''),
           precio: accesorio.precio_adicional,
           cantidad,
           opciones: [],

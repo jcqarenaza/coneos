@@ -1,5 +1,6 @@
 'use client'
 
+import { extrasAlFinal } from '@/lib/extras-al-final'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
@@ -44,6 +45,8 @@ export interface Accesorio {
   imagen_url: string | null
   precio_adicional: number
   grupo_id: string
+  // presentes solo en los productos «Ofrecer al final»
+  presentacion_id?: string; nombre_producto?: string; nombre_presentacion?: string
 }
 
 export type PasoKiosk = 'inicio' | 'catalogo' | 'carrito' | 'confirmacion'
@@ -89,7 +92,7 @@ export default function KioskPage() {
         const gruposAccesorios = grupos.filter((g: { id: string; nombre: string }) => g.nombre.toLowerCase().includes('accesorio'))
         const grupoIds = new Set(gruposAccesorios.map((g: { id: string }) => g.id))
         const opcionesAcc = (cat.opciones ?? []).filter((op: Accesorio) => grupoIds.has(op.grupo_id) && (op.precio_adicional ?? 0) > 0)
-        setAccesorios(opcionesAcc)
+        setAccesorios([...opcionesAcc, ...extrasAlFinal(cat)])
       })
       .catch(() => setError('Error de conexión'))
       .finally(() => setLoading(false))
@@ -147,9 +150,9 @@ export default function KioskPage() {
         ...prev,
         ...extras.map(({ accesorio, cantidad }) => ({
           id: Math.random().toString(36).substring(2) + Date.now().toString(36),
-          presentacion_id: '', // null-safe — la FK acepta null tras el alter
-          nombre_producto: 'Accesorios',
-          nombre_presentacion: accesorio.nombre.replace(/^Toppings?\s+/i, ''),
+          presentacion_id: accesorio.presentacion_id ?? '', // accesorio: vacío (la FK acepta null); producto al final: su presentación
+          nombre_producto: accesorio.nombre_producto ?? 'Accesorios',
+          nombre_presentacion: accesorio.nombre_presentacion ?? accesorio.nombre.replace(/^Toppings?\s+/i, ''),
           precio: accesorio.precio_adicional,
           cantidad,
           opciones: [],

@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Plus, Loader2, Pencil, Trash2, Upload, X, ImageIcon, ChevronDown, ChevronRight } from 'lucide-react'
 
 interface Categoria { id: string; nombre: string; orden: number; activo: boolean; icono_url: string | null }
-interface Producto { id: string; nombre: string; descripcion: string | null; imagen_url: string | null; categoria_id: string; codigo: string | null; orden: number; activo: boolean; visible_kiosk: boolean; visible_delivery: boolean; visible_mesa: boolean; visible_takeaway: boolean; controla_stock?: boolean }
+interface Producto { id: string; nombre: string; descripcion: string | null; imagen_url: string | null; categoria_id: string; codigo: string | null; orden: number; activo: boolean; visible_kiosk: boolean; visible_delivery: boolean; visible_mesa: boolean; visible_takeaway: boolean; controla_stock?: boolean; ofrecer_al_final?: boolean }
 interface Presentacion { id: string; nombre: string; precio: number; permite_opciones: boolean; opciones_min: number; opciones_max: number; orden: number; activo: boolean; producto_id: string; imagen_url: string | null; visible_kiosk: boolean; es_novedad: boolean; factor_stock?: number }
 interface GrupoOpciones { id: string; nombre: string; orden: number; activo: boolean }
 interface Opcion { id: string; nombre: string; descripcion: string | null; emoji: string | null; imagen_url: string | null; grupo_id: string; orden: number; activo: boolean; visible_kiosk: boolean; es_novedad?: boolean; precio_adicional?: number | null }
@@ -259,6 +259,14 @@ export default function CatalogoPage() {
     setLoadingDispo(false)
   }
 
+  async function toggleAlFinal(prod: Producto) {
+    setSavingInline(prod.id)
+    const nuevo = !prod.ofrecer_al_final
+    const { error } = await createClient().from('productos').update({ ofrecer_al_final: nuevo } as never).eq('id', prod.id)
+    if (error) avisar('No se pudo guardar: ' + error.message)
+    else setProductos(prev => prev.map(p => p.id === prod.id ? { ...p, ofrecer_al_final: nuevo } : p))
+    setSavingInline(null)
+  }
   async function toggleDisponibilidad(entidadId: string, entidadTipo: string, actual: boolean) {
     if (!ctx || !sucursalDispo) return
     setSavingDispo(entidadId)
@@ -772,6 +780,13 @@ export default function CatalogoPage() {
                                 className="text-neutral-300 hover:text-neutral-600 text-sm px-1 transition-colors">✎</button>
                               <button onClick={() => softDeleteProd(prod)} title="Eliminar (suave: stock e historial quedan guardados)"
                                 className="text-neutral-300 hover:text-red-500 text-sm px-1 transition-colors">🗑</button>
+                              {prod.ofrecer_al_final !== undefined && (
+                                <button onClick={() => toggleAlFinal(prod)} disabled={savingInline === prod.id} aria-pressed={prod.ofrecer_al_final}
+                                  title="Además de estar en el catálogo, se ofrece al final del pedido (en todas las sucursales)"
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors disabled:opacity-50 ${prod.ofrecer_al_final ? 'bg-neutral-800 text-white border-neutral-800' : 'bg-white text-neutral-500 border-neutral-200 hover:bg-neutral-50'}`}>
+                                  {prod.ofrecer_al_final ? '✓ Se ofrece al final' : 'Ofrecer al final'}
+                                </button>
+                              )}
                               <div className="flex items-center gap-0.5 mr-1" title="¿En qué canales existe este producto?">
                                 {([['visible_kiosk','🖥️','Kiosk'],['visible_delivery','🛵','Delivery'],['visible_mesa','🍽️','Mesa'],['visible_takeaway','🥡','Take Away']] as const)
                                   .filter(([col]) => col === 'visible_kiosk' || modulosEmp[CANAL_MODULO[col]] === true)

@@ -95,6 +95,9 @@ export async function GET(request: Request) {
   const conFlag = (productos ?? [])
     .filter((p: { id: string }) => dispoMap[p.id] !== false)
     .map(({ controla_stock: _cs, modelo_stock: _ms, ...p }: { id: string; controla_stock?: boolean; modelo_stock?: string | null }) => ({ ...p, agotado: sinStock({ id: p.id, controla_stock: _cs }) }))
+  // «Ofrecer al final»: consulta aparte para que el catálogo no se rompa si la columna todavía no existe
+  const { data: alFinal } = await supabase.from('productos').select('id').eq('empresa_id', empresa_id).eq('ofrecer_al_final', true)
+  const ofreceAlFinal = new Set((alFinal ?? []).map((p: { id: string }) => p.id))
   // Toggle OFF → poda como siempre (producto y sus presentaciones fuera).
   // Toggle ON → viajan con el flag y el kiosk los muestra griseados.
   const agotadosSet = new Set(conFlag.filter((p: { id: string; agotado: boolean }) => p.agotado).map((p: { id: string }) => p.id))
@@ -115,6 +118,7 @@ export async function GET(request: Request) {
   // `activo` y las reglas de stock. No mezclar los conceptos.
   const productosConPresentacion = new Set(presentacionesFiltradas.map((p: { producto_id: string }) => p.producto_id))
   const productosFinal = productosFiltrados.filter((p: { id: string }) => productosConPresentacion.has(p.id))
+    .map(p => (ofreceAlFinal.has((p as { id: string }).id) ? { ...p, ofrecer_al_final: true } : p))
 
   // Filtrar opciones por inventario_opciones (sabores sin stock)
   const inventarioMap: Record<string, boolean> = {}
