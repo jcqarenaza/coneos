@@ -14,6 +14,7 @@
 import { avisar, confirmar } from '@/components/admin/ConeDialog'
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { subirImagen } from '@/lib/storage'
 import { useEmpresa } from '@/lib/useEmpresa'
 import { ConeModal, ConeButton, ConeBadge } from '@/components/admin/ConeComponents'
 import { Input } from '@/components/ui/input'
@@ -93,16 +94,15 @@ export default function PromocionesTab() {
     return { min, max }
   }
 
-  async function subirImagen(file: File) {
+  async function subirFoto(file: File) {
+    if (!ctx) return
     setUploading(true)
-    const supabase = createClient()
-    const ext = file.name.split('.').pop()
-    const path = `promos/${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('productos').upload(path, file, { upsert: true })
-    if (!error) {
-      const { data } = supabase.storage.from('productos').getPublicUrl(path)
-      setForm(f => ({ ...f, imagen_url: data.publicUrl }))
-    } else avisar('No se pudo subir la imagen: ' + error.message)
+    try {
+      const { url } = await subirImagen(createClient(), { bucket: 'productos', empresaId: ctx.empresaId, carpeta: 'promos', archivo: file })
+      setForm(f => ({ ...f, imagen_url: url }))
+    } catch (e) {
+      avisar('No se pudo subir la imagen: ' + (e instanceof Error ? e.message : 'error'))
+    }
     setUploading(false)
   }
 
@@ -346,7 +346,7 @@ export default function PromocionesTab() {
                 <span className="text-sm font-medium">{uploading ? 'Subiendo…' : 'Subir imagen'}</span>
               </button>
             )}
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) subirImagen(f); e.target.value = '' }} />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) subirFoto(f); e.target.value = '' }} />
           </div>
 
           {/* Canales + flags */}

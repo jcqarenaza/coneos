@@ -4,6 +4,7 @@ import { avisar, confirmar } from '@/components/admin/ConeDialog'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { subirImagen, type Carpeta } from '@/lib/storage'
 import { PRESETS_RUBRO } from '@/lib/presets-rubro'
 import { useEmpresa } from '@/lib/useEmpresa'
 import { ConePageHeader, ConeButton, ConeModal, ConeBadge } from '@/components/admin/ConeComponents'
@@ -22,20 +23,21 @@ interface Opcion { id: string; nombre: string; descripcion: string | null; emoji
 interface PresGrupo { presentacion_id: string; grupo_id: string }
 
 function ImageUpload({ value, onChange, folder = 'productos' }: {
-  value: string | null; onChange: (url: string | null) => void; folder?: string
+  value: string | null; onChange: (url: string | null) => void; folder?: Carpeta
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const { ctx } = useEmpresa()
 
   async function handleFile(file: File) {
+    if (!ctx) { avisar('Esperá un segundo y volvé a elegir la imagen.'); return }
     setUploading(true)
-    const supabase = createClient()
-    const ext = file.name.split('.').pop()
-    const path = `${folder}/${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('productos').upload(path, file, { upsert: true })
-    if (!error) {
-      const { data } = supabase.storage.from('productos').getPublicUrl(path)
-      onChange(data.publicUrl)
+    try {
+      // Seguridad (01/01/2027): cada empresa sube solo a su carpeta
+      const { url } = await subirImagen(createClient(), { bucket: 'productos', empresaId: ctx.empresaId, carpeta: folder, archivo: file })
+      onChange(url)
+    } catch (e) {
+      avisar('No se pudo subir la imagen: ' + (e instanceof Error ? e.message : 'error'))
     }
     setUploading(false)
   }

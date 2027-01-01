@@ -3,6 +3,7 @@
 import { avisar } from '@/components/admin/ConeDialog'
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { subirImagen } from '@/lib/storage'
 import { useEmpresa } from '@/lib/useEmpresa'
 import { ConePageHeader, ConeButton, ConeCard } from '@/components/admin/ConeComponents'
 import { Input } from '@/components/ui/input'
@@ -103,15 +104,13 @@ export default function ConfigPage() {
     if (!ctx) return
     setUploadingLogo(true)
     const supabase = createClient()
-    const ext = file.name.split('.').pop()
     // Ciclo 1 (decisión CTO): URL INMUTABLE por subida — cada logo nuevo es un
-    // archivo nuevo, y CDN/optimizador de Next/browser/canvas se refrescan por
-    // construcción. Nada de ?v=: cache invalidation por diseño, no por parche.
-    const path = `logos/${ctx.empresaSlug}-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('productos').upload(path, file, { upsert: true })
-    if (!error) {
-      const { data } = supabase.storage.from('productos').getPublicUrl(path)
-      setConfig(prev => prev ? { ...prev, logo_url: data.publicUrl } : prev)
+    // archivo nuevo (nombre UUID), dentro de la carpeta de la empresa.
+    try {
+      const { url } = await subirImagen(supabase, { bucket: 'logos', empresaId: ctx.empresaId, carpeta: 'logos', archivo: file })
+      setConfig(prev => prev ? { ...prev, logo_url: url } : prev)
+    } catch (e) {
+      avisar('No se pudo subir el logo: ' + (e instanceof Error ? e.message : 'error'))
     }
     setUploadingLogo(false)
   }
@@ -331,10 +330,12 @@ export default function ConfigPage() {
                     const file = e.target.files?.[0]
                     if (!file || !ctx) return
                     const supabase = createClient()
-                    const path = `pwa-icons/${ctx.empresaId}.png`
-                    await supabase.storage.from('logos').upload(path, file, { upsert: true })
-                    const { data } = supabase.storage.from('logos').getPublicUrl(path)
-                    tocar({ pwa_icono_url: data.publicUrl + '?v=' + Date.now() })
+                    try {
+                      const { url } = await subirImagen(supabase, { bucket: 'logos', empresaId: ctx.empresaId, carpeta: 'pwa-icons', archivo: file })
+                      tocar({ pwa_icono_url: url })
+                    } catch (err) {
+                      avisar('No se pudo subir el ícono: ' + (err instanceof Error ? err.message : 'error'))
+                    }
                   }} />
                 </label>
               )}

@@ -1,8 +1,9 @@
 'use client'
 
-import { confirmar } from '@/components/admin/ConeDialog'
+import { avisar, confirmar } from '@/components/admin/ConeDialog'
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { subirImagen } from '@/lib/storage'
 import { useEmpresa } from '@/lib/useEmpresa'
 import { ConePageHeader, ConeButton, ConeCard } from '@/components/admin/ConeComponents'
 import { Input } from '@/components/ui/input'
@@ -86,12 +87,11 @@ export default function AccesoriosPage() {
     if (!ctx) return
     setSubiendo(true)
     const supabase = createClient()
-    const ext = file.name.split('.').pop() ?? 'jpg'
-    const path = `accesorios/${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('productos').upload(path, file)
-    if (!error) {
-      const { data } = supabase.storage.from('productos').getPublicUrl(path)
-      setForm(f => ({ ...f, imagen_url: data.publicUrl }))
+    try {
+      const { url } = await subirImagen(supabase, { bucket: 'productos', empresaId: ctx.empresaId, carpeta: 'accesorios', archivo: file })
+      setForm(f => ({ ...f, imagen_url: url }))
+    } catch (e) {
+      avisar('No se pudo subir la imagen: ' + (e instanceof Error ? e.message : 'error'))
     }
     setSubiendo(false)
   }
