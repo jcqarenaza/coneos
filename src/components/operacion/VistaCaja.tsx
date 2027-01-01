@@ -259,41 +259,40 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
   // el inicio si nunca hubo) — turnos sin cerrar se ACUMULAN, jamás se inventan
   // cierres. V1: el corte filtra por nacimiento del pedido (created_at); el
   // timestamp exacto de cobro llega con 1.b (extracciones/cuadre por tramo).
-  const [pedidosCierre, setPedidosCierre] = useState<{ total: number; metodo_pago: string | null; descuento_cobro?: number | null }[]>([])
+  const [totalesCierre, setTotalesCierre] = useState<Record<string, number>>({})
   const [desdeCorte, setDesdeCorte] = useState<string | null>(null)
   const [cargandoCierre, setCargandoCierre] = useState(false)
-  async function abrirCierre() {
-    setModalCierre(true); setCargandoCierre(true)
-    const sb = createClient()
-    const { data: ult } = await sb.from('cierres_caja').select('created_at')
-      .eq('sucursal_id', dispositivo.sucursal_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
-    const corte = ult?.created_at ?? null
-    setDesdeCorte(corte)
-    let q = sb.from('pedidos').select('total, metodo_pago, descuento_cobro')
-      .eq('sucursal_id', dispositivo.sucursal_id)
-      .in('estado', ['PAID', 'PREPARING', 'READY', 'DELIVERED'])
-    if (corte) q = q.gt('created_at', corte)
-    const { data } = await q
-    setPedidosCierre((data ?? []) as { total: number; metodo_pago: string | null; descuento_cobro?: number | null }[])
-    setCargandoCierre(false)
+  // Seguridad (01/01/2027): el navegador ya no lee ni escribe cierres_caja. Todo pasa por
+  // /api/operacion/cierre, que valida dispositivo y operador y calcula los totales.
+  async function llamarCierre(accion: 'preparar' | 'guardar', extra: Record<string, unknown> = {}) {
+    try {
+      const res = await fetch('/api/operacion/cierre', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion, device_token: deviceToken, session_id: sesion.session_id, ...extra }),
+      })
+      const data = await res.json().catch(() => ({}))
+      return { ok: res.ok, data }
+    } catch {
+      return { ok: false, data: { error: 'Error de conexión' } as Record<string, unknown> }
+    }
   }
-  // PR-DM: el sistema cuenta lo COBRADO — total menos descuento (0 en casi todos)
-  const totalSistema = (met: string) => pedidosCierre.filter(p => p.metodo_pago === met).reduce((a, p) => a + Number(p.total) - Number(p.descuento_cobro ?? 0), 0)
+  async function abrirCierre() {
+    setModalCierre(true); setCargandoCierre(true); setTotalesCierre({}); setDesdeCorte(null)
+    const r = await llamarCierre('preparar')
+    setCargandoCierre(false)
+    if (!r.ok) { avisar('No se pudo abrir el cierre: ' + (typeof r.data?.error === 'string' ? r.data.error : 'error de conexión')); setModalCierre(false); return }
+    setDesdeCorte((r.data.desde ?? null) as string | null)
+    setTotalesCierre((r.data.totales ?? {}) as Record<string, number>)
+  }
+  // El sistema cuenta lo COBRADO (total menos descuento), calculado en el servidor
+  const totalSistema = (met: string) => totalesCierre[met] ?? 0
   async function guardarCierre() {
     setGuardandoCierre(true)
-    const sistema: Record<string, number> = {}
-    for (const { key } of METODOS_CIERRE) sistema[key] = totalSistema(key)
     const decl: Record<string, number> = {}
-    let diferencia = 0
-    for (const { key } of METODOS_CIERRE) if ((declarados[key] ?? '') !== '') { decl[key] = parseFloat(declarados[key]) || 0; diferencia += decl[key] - sistema[key] }
-    const { error } = await createClient().from('cierres_caja').insert({
-      empresa_id: dispositivo.empresa_id, sucursal_id: dispositivo.sucursal_id,
-      fecha: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }),
-      totales_sistema: sistema, totales_declarados: decl, diferencia,
-      observaciones: obsCierre || null, cerrado_por: sesion?.operador?.nombre ?? null,
-    })
+    for (const { key } of METODOS_CIERRE) if ((declarados[key] ?? '') !== '') decl[key] = parseFloat(declarados[key]) || 0
+    const r = await llamarCierre('guardar', { declarados: decl, observaciones: obsCierre })
     setGuardandoCierre(false)
-    if (error) { avisar(error.code === '23505' ? 'La caja de hoy ya fue cerrada.' : 'No se pudo guardar: ' + error.message); return }
+    if (!r.ok) { avisar('No se pudo guardar: ' + (typeof r.data?.error === 'string' ? r.data.error : 'error de conexión')); return }
     setModalCierre(false); setDeclarados({}); setObsCierre(''); setConteo({}); setConteoAbierto(false)
     avisar('✓ Caja cerrada. El cierre quedó registrado.')
   }
@@ -1772,7 +1771,7 @@ export default function VistaCaja({ dispositivo, sesion, deviceToken }: { dispos
             </div>
             <div className="px-5 py-4 border-t border-neutral-100 flex gap-2">
               <button onClick={() => setModalCierre(false)} className="flex-1 py-3 rounded-xl border border-neutral-200 text-sm font-semibold text-neutral-600">Cancelar</button>
-              <button onClick={guardarCierre} disabled={guardandoCierre || Object.values(declarados).every(v => (v ?? '') === '')}
+              <button onClick={guardarCierre} disabled={guardandoCierre || cargandoCierre || Object.values(declarados).every(v => (v ?? '') === '')}
                 className="flex-1 py-3 rounded-xl bg-neutral-800 text-white text-sm font-bold disabled:opacity-40 flex items-center justify-center gap-2">
                 {guardandoCierre ? <Loader2 className="h-4 w-4 animate-spin" /> : '🔒 Cerrar caja'}
               </button>
